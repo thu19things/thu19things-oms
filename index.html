@@ -1640,8 +1640,43 @@
 
         function normalizeOrderItem(o) {
             if (!o || typeof o !== 'object') return o;
-            const orderNo = o.orderNo || o.orderCode || o.code || o.no || o.order_no || '';
-            const itemsSummary = o.itemsSummary || o.items || o.summary || o.itemSummary || o.details || '';
+
+            // 1. ค้นหาเลขออเดอร์จากทุกคีย์เดิมที่เป็นไปได้
+            let orderNo = o.orderNo || o.orderCode || o.orderId || o.orderNumber || o.code || o.no || o.order_no || o.ref || '';
+            if (!orderNo && typeof o.id === 'string' && /^\d{4}-\d+/.test(o.id)) {
+                orderNo = o.id;
+            }
+            if (!orderNo) {
+                const dynKey = Object.keys(o).find(k => /^(order|ord|no|code|ref)/i.test(k) && typeof o[k] === 'string' && o[k].trim());
+                if (dynKey) orderNo = o[dynKey];
+            }
+
+            // 2. แปลงรายการสินค้า (รองรับทั้งข้อความและ Array ของ Object จากชีตเดิม)
+            let rawItems = o.itemsSummary || o.items || o.summary || o.itemSummary || o.details || o.products || '';
+            if (typeof rawItems === 'string' && (rawItems.trim().startsWith('[') || rawItems.trim().startsWith('{'))) {
+                try { rawItems = JSON.parse(rawItems); } catch (e) {}
+            }
+            let itemsSummary = '';
+            if (Array.isArray(rawItems)) {
+                itemsSummary = rawItems.map(it => {
+                    if (typeof it === 'string') return it;
+                    if (it && typeof it === 'object') {
+                        const n = it.name || it.title || it.productName || it.item || 'สินค้า';
+                        const q = it.qty ?? it.quantity ?? it.amount ?? it.count ?? '';
+                        const p = it.total ?? it.lineTotal ?? it.price ?? '';
+                        let line = n;
+                        if (q !== '') line += ` x${q}`;
+                        if (p !== '') line += ` (${p}฿)`;
+                        return line;
+                    }
+                    return String(it);
+                }).join('\n');
+            } else if (rawItems && typeof rawItems === 'object') {
+                itemsSummary = rawItems.name || rawItems.title || JSON.stringify(rawItems);
+            } else {
+                itemsSummary = String(rawItems || '');
+            }
+
             const round = o.round || o.deliveryRound || o.shippingRound || o.shipRound || '';
             const tracking = o.tracking || o.trackingNo || o.ems || '';
             const customer = o.customer || o.customerName || o.name || '';
