@@ -1433,6 +1433,13 @@
                     </button>
                 </div>
 
+                <div class="pt-2">
+                    <button id="btnInspectOrderKeys" type="button"
+                        class="w-full py-1.5 px-3 rounded-full bg-white hover:bg-pinkBar/40 border border-pinkDivider text-[11px] font-semibold text-inkMuted hover:text-roseDeep cursor-pointer">
+                        🔍 คัดลอกโครงสร้างคีย์ของออเดอร์ในชีต (ส่งให้ผู้ช่วยดู)
+                    </button>
+                </div>
+
                 <!-- Local Backup Export / Import JSON -->
                 <div class="pt-3 border-t border-creamDivider space-y-2">
                     <span class="block text-xs font-bold text-inkWarm">💾 สำรองข้อมูลเก็บในเครื่อง (Backup / Restore JSON)</span>
@@ -2766,17 +2773,15 @@
             }
 
             // Backward compatibility with legacy orders / Google Sheets format
-            const pCost = Number(cb.paperCost ?? cb.paperTotal ?? 0) || 0;
-            const fCost = Number(cb.filmCost ?? cb.filmTotal ?? 0) || 0;
-            const pkg = Number(cb.packaging ?? cb.packagingCost ?? cb.pkg ?? 0) || 0;
+            const pCost = Number(cb.paperCost ?? cb.paperTotal ?? cb.paper_cost ?? 0) || 0;
+            const fCost = Number(cb.filmCost ?? cb.filmTotal ?? cb.film_cost ?? 0) || 0;
+            const pkg = Number(cb.packaging ?? cb.packagingCost ?? cb.pkg ?? cb.packCost ?? 0) || 0;
             const ship = Number(cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.actualShippingCost ?? o.extraCost ?? orderShipping) || 0;
-            const totalActual = Number(o.actualCost) || 0;
+            const totalActual = Number(o.actualCost ?? o['ต้นทุนจริง'] ?? o.cost ?? o.totalCost ?? 0) || 0;
 
             let mat = Math.round((pCost + fCost + pkg) * 100) / 100;
             if (mat === 0 && totalActual > 0) {
-                mat = totalActual > ship
-                    ? Math.round((totalActual - ship) * 100) / 100
-                    : totalActual;
+                mat = totalActual;
             }
 
             return {
@@ -3093,6 +3098,12 @@
             document.getElementById('costPackaging').value = pkgVal;
             document.getElementById('costActualShipping').value = shipVal;
             document.getElementById('costDeductStockChk').checked = !(cb.stockDeducted || Number(o.actualCost) > 0);
+
+            const legacySub = document.getElementById('costModalOrderSubtitle');
+            const totalActual = Number(o.actualCost ?? o['ต้นทุนจริง'] ?? 0) || 0;
+            if (totalActual > 0 && paperQtyVal === 0 && filmCmVal === 0) {
+                legacySub.textContent = `ออเดอร์ ${o.orderNo} • ${o.customer} | ทุนวัสดุเดิมที่บันทึกไว้: ${formatBaht(totalActual, true)}`;
+            }
 
             updateActualCostPreview();
             openModal('actualCostModal');
@@ -4212,6 +4223,15 @@
                 showToast('กำลังส่งข้อมูลขึ้น Google Sheets...', 'info');
             });
             document.getElementById('btnPullSheets').addEventListener('click', pullFromGoogleSheets);
+
+            document.getElementById('btnInspectOrderKeys').addEventListener('click', () => {
+                const sample = state.orders.find(x => x.actualCost !== null && x.actualCost !== undefined) || state.orders[0];
+                if (!sample) {
+                    showToast('ยังไม่มีออเดอร์ในระบบค่ะ', 'info');
+                    return;
+                }
+                copyTextFallback(JSON.stringify(sample, null, 2), 'คัดลอกโครงสร้างข้อมูลแล้ว ส่งวางในแชทได้เลยค่ะ 🔍');
+            });
 
             // Export / Import JSON Backup
             document.getElementById('btnExportJsonBackup').addEventListener('click', () => {
