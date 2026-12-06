@@ -1638,6 +1638,23 @@
             ];
         }
 
+        function normalizeOrderItem(o) {
+            if (!o || typeof o !== 'object') return o;
+            const orderNo = o.orderNo || o.orderCode || o.code || o.no || o.order_no || '';
+            const itemsSummary = o.itemsSummary || o.items || o.summary || o.itemSummary || o.details || '';
+            const round = o.round || o.deliveryRound || o.shippingRound || o.shipRound || '';
+            const tracking = o.tracking || o.trackingNo || o.ems || '';
+            const customer = o.customer || o.customerName || o.name || '';
+            return {
+                ...o,
+                orderNo: String(orderNo),
+                itemsSummary: String(itemsSummary),
+                round: String(round),
+                tracking: String(tracking),
+                customer: String(customer)
+            };
+        }
+
         function normalizeCatalogItem(item) {
             return {
                 id: item.id || ('c_' + Date.now() + Math.random().toString(36).slice(2, 6)),
@@ -1772,7 +1789,7 @@
                 const raw = localStorage.getItem(LS_DATA_KEY);
                 if (raw) {
                     const parsed = JSON.parse(raw);
-                    state.orders = Array.isArray(parsed.orders) ? parsed.orders : getInitialOrders();
+                    state.orders = Array.isArray(parsed.orders) ? parsed.orders.map(normalizeOrderItem) : getInitialOrders();
                     state.catalog = Array.isArray(parsed.catalog) ? parsed.catalog.map(normalizeCatalogItem) : [...INITIAL_CATALOG];
                     const catSet = new Set(Array.isArray(parsed.catalogCategories) && parsed.catalogCategories.length ? parsed.catalogCategories : DEFAULT_CATALOG_CATEGORIES);
                     state.catalog.forEach(item => { if (item.category) catSet.add(item.category); });
@@ -1871,7 +1888,7 @@
                 const res = await fetch(`${url}?action=getAll&t=${Date.now()}`);
                 const data = await res.json();
                 if (data && Array.isArray(data.orders)) {
-                    state.orders = data.orders;
+                    state.orders = data.orders.map(normalizeOrderItem);
                     if (Array.isArray(data.catalog)) state.catalog = data.catalog.map(normalizeCatalogItem);
                     const catSet = new Set(Array.isArray(data.catalogCategories) && data.catalogCategories.length ? data.catalogCategories : DEFAULT_CATALOG_CATEGORIES);
                     state.catalog.forEach(item => { if (item.category) catSet.add(item.category); });
@@ -4167,7 +4184,7 @@
                             showToast('รูปแบบไฟล์สำรองข้อมูลไม่ถูกต้องค่ะ', 'error');
                             return;
                         }
-                        state.orders = data.orders;
+                        state.orders = data.orders.map(normalizeOrderItem);
                         if (Array.isArray(data.catalog)) state.catalog = data.catalog.map(normalizeCatalogItem);
                         const catSet = new Set(Array.isArray(data.catalogCategories) && data.catalogCategories.length ? data.catalogCategories : DEFAULT_CATALOG_CATEGORIES);
                         state.catalog.forEach(item => { if (item.category) catSet.add(item.category); });
