@@ -2773,15 +2773,22 @@
             }
 
             // Backward compatibility with legacy orders / Google Sheets format
-            const pCost = Number(cb.paperCost ?? cb.paperTotal ?? cb.paper_cost ?? 0) || 0;
-            const fCost = Number(cb.filmCost ?? cb.filmTotal ?? cb.film_cost ?? 0) || 0;
+            const papersArrCost = Array.isArray(cb.papers)
+                ? cb.papers.reduce((s, p) => s + (Number(p.subtotal ?? (Number(p.qty || 0) * Number(p.unitCost || 0))) || 0), 0)
+                : 0;
+            const filmsArrCost = Array.isArray(cb.films)
+                ? cb.films.reduce((s, f) => s + (Number(f.subtotal ?? (Number(f.qty || f.cmDeducted || 0) * Number(f.rate || f.costPerCm || 0))) || 0), 0)
+                : 0;
+
+            const pCost = papersArrCost || (Number(cb.paperCost ?? cb.paperTotal ?? cb.paper_cost ?? 0) || 0);
+            const fCost = filmsArrCost || (Number(cb.filmCost ?? cb.filmTotal ?? cb.film_cost ?? 0) || 0);
             const pkg = Number(cb.packaging ?? cb.packagingCost ?? cb.pkg ?? cb.packCost ?? 0) || 0;
             const ship = Number(cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.actualShippingCost ?? o.extraCost ?? orderShipping) || 0;
             const totalActual = Number(o.actualCost ?? o['ต้นทุนจริง'] ?? o.cost ?? o.totalCost ?? 0) || 0;
 
             let mat = Math.round((pCost + fCost + pkg) * 100) / 100;
             if (pCost === 0 && fCost === 0 && totalActual > mat) {
-                mat = totalActual;
+                mat = Math.max(0, Math.round((totalActual - ship) * 100) / 100) || totalActual;
             }
 
             return {
@@ -3080,20 +3087,40 @@
             if (typeof cb === 'string' && cb.trim().startsWith('{')) {
                 try { cb = JSON.parse(cb); } catch (e) { cb = {}; }
             }
-            const paperIdVal = cb.paperId || cb.paper || cb.paper_id || o.paperId || '';
-            const paperQtyVal = cb.paperQty ?? cb.sheets ?? cb.paperSheets ?? cb.qty ?? o.paperQty ?? 0;
-            const filmIdVal = cb.filmId || cb.film || cb.film_id || o.filmId || '';
-            const filmCmVal = cb.filmCm ?? cb.cm ?? cb.filmLength ?? cb.filmQty ?? o.filmCm ?? 0;
+            const firstPaper = Array.isArray(cb.papers) && cb.papers.length ? cb.papers[0] : null;
+            const firstFilm = Array.isArray(cb.films) && cb.films.length ? cb.films[0] : null;
+
+            const paperIdVal = firstPaper?.id || cb.paperId || cb.paper || cb.paper_id || o.paperId || '';
+            const paperQtyVal = firstPaper
+                ? cb.papers.reduce((s, p) => s + (Number(p.qty) || 0), 0)
+                : (cb.paperQty ?? cb.sheets ?? cb.paperSheets ?? cb.qty ?? o.paperQty ?? 0);
+            const filmIdVal = firstFilm?.id || cb.filmId || cb.film || cb.film_id || o.filmId || '';
+            const filmCmVal = firstFilm
+                ? cb.films.reduce((s, f) => s + (Number(f.cmDeducted ?? f.qty) || 0), 0)
+                : (cb.filmCm ?? cb.cm ?? cb.filmLength ?? cb.filmQty ?? o.filmCm ?? 0);
             const pkgVal = cb.packaging ?? cb.packagingCost ?? cb.pkg ?? o.packaging ?? DEFAULT_PACKAGING;
             const shipVal = cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.actualShippingCost ?? o.extraCost ?? o.shipping ?? 0;
 
+            if (firstPaper && firstPaper.name && !Array.from(pSel.options).some(opt => opt.value === paperIdVal)) {
+                const legacyOpt = document.createElement('option');
+                legacyOpt.value = paperIdVal || '__legacy_paper__';
+                legacyOpt.textContent = `${firstPaper.name} (${formatBaht(firstPaper.unitCost || 0, true)}/แผ่น)`;
+                pSel.appendChild(legacyOpt);
+            }
+            if (firstFilm && firstFilm.name && !Array.from(fSel.options).some(opt => opt.value === filmIdVal)) {
+                const legacyFilmOpt = document.createElement('option');
+                legacyFilmOpt.value = filmIdVal || '__legacy_film__';
+                legacyFilmOpt.textContent = `${firstFilm.name} (${formatBaht(firstFilm.rate || 0, true)}/ซม.)`;
+                fSel.appendChild(legacyFilmOpt);
+            }
+
             pSel.value = (paperIdVal && Array.from(pSel.options).some(opt => opt.value === paperIdVal))
                 ? paperIdVal
-                : (state.papers[0]?.id || '');
+                : (firstPaper ? '__legacy_paper__' : (state.papers[0]?.id || ''));
             document.getElementById('costPaperQty').value = paperQtyVal;
             fSel.value = (filmIdVal && Array.from(fSel.options).some(opt => opt.value === filmIdVal))
                 ? filmIdVal
-                : '';
+                : (firstFilm ? '__legacy_film__' : '');
             document.getElementById('costFilmCm').value = filmCmVal;
             document.getElementById('costPackaging').value = pkgVal;
             document.getElementById('costActualShipping').value = shipVal;
