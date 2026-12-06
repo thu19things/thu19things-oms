@@ -3054,13 +3054,24 @@
             ).join('');
 
             const cb = o.costBreakdown || {};
-            pSel.value = cb.paperId || (state.papers[0]?.id || '');
-            document.getElementById('costPaperQty').value = cb.paperQty ?? 0;
-            fSel.value = cb.filmId || '';
-            document.getElementById('costFilmCm').value = cb.filmCm ?? 0;
-            document.getElementById('costPackaging').value = cb.packaging ?? DEFAULT_PACKAGING;
-            document.getElementById('costActualShipping').value = cb.actualShippingCost ?? (cb.extraCost ?? o.shipping ?? 0);
-            document.getElementById('costDeductStockChk').checked = !cb.stockDeducted;
+            const paperIdVal = cb.paperId || cb.paper || cb.paper_id || '';
+            const paperQtyVal = cb.paperQty ?? cb.sheets ?? cb.paperSheets ?? cb.qty ?? 0;
+            const filmIdVal = cb.filmId || cb.film || cb.film_id || '';
+            const filmCmVal = cb.filmCm ?? cb.cm ?? cb.filmLength ?? cb.filmQty ?? 0;
+            const pkgVal = cb.packaging ?? cb.packagingCost ?? cb.pkg ?? DEFAULT_PACKAGING;
+            const shipVal = cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.shipping ?? 0;
+
+            pSel.value = (paperIdVal && Array.from(pSel.options).some(opt => opt.value === paperIdVal))
+                ? paperIdVal
+                : (state.papers[0]?.id || '');
+            document.getElementById('costPaperQty').value = paperQtyVal;
+            fSel.value = (filmIdVal && Array.from(fSel.options).some(opt => opt.value === filmIdVal))
+                ? filmIdVal
+                : '';
+            document.getElementById('costFilmCm').value = filmCmVal;
+            document.getElementById('costPackaging').value = pkgVal;
+            document.getElementById('costActualShipping').value = shipVal;
+            document.getElementById('costDeductStockChk').checked = !(cb.stockDeducted || Number(o.actualCost) > 0);
 
             updateActualCostPreview();
             openModal('actualCostModal');
