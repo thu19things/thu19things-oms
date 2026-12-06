@@ -2780,7 +2780,7 @@
             const totalActual = Number(o.actualCost ?? o['ต้นทุนจริง'] ?? o.cost ?? o.totalCost ?? 0) || 0;
 
             let mat = Math.round((pCost + fCost + pkg) * 100) / 100;
-            if (mat === 0 && totalActual > 0) {
+            if (pCost === 0 && fCost === 0 && totalActual > mat) {
                 mat = totalActual;
             }
 
