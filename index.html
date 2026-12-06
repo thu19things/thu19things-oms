@@ -1680,13 +1680,20 @@
             const round = o.round || o.deliveryRound || o.shippingRound || o.shipRound || '';
             const tracking = o.tracking || o.trackingNo || o.ems || '';
             const customer = o.customer || o.customerName || o.name || '';
+
+            let cb = o.costBreakdown || o.costDetails || o.cost_breakdown || null;
+            if (typeof cb === 'string' && cb.trim().startsWith('{')) {
+                try { cb = JSON.parse(cb); } catch (e) { cb = null; }
+            }
+
             return {
                 ...o,
                 orderNo: String(orderNo),
                 itemsSummary: String(itemsSummary),
                 round: String(round),
                 tracking: String(tracking),
-                customer: String(customer)
+                customer: String(customer),
+                costBreakdown: (cb && typeof cb === 'object') ? cb : null
             };
         }
 
@@ -2731,7 +2738,7 @@
         function getOrderMaterialAndShippingCost(o) {
             const totalRev = Number(o.total) || 0;
             const orderShipping = Number(o.shipping) || 0;
-            const hasCost = o.actualCost !== null && o.actualCost !== undefined;
+            const hasCost = o.actualCost !== null && o.actualCost !== undefined && o.actualCost !== '';
 
             if (!hasCost) {
                 return {
@@ -2742,7 +2749,11 @@
                 };
             }
 
-            const cb = o.costBreakdown || {};
+            let cb = o.costBreakdown || {};
+            if (typeof cb === 'string' && cb.trim().startsWith('{')) {
+                try { cb = JSON.parse(cb); } catch (e) { cb = {}; }
+            }
+
             if (cb.materialOnlyCost !== undefined) {
                 const mat = Number(cb.materialOnlyCost) || 0;
                 const ship = Number(cb.actualShippingCost) || 0;
@@ -2754,13 +2765,20 @@
                 };
             }
 
-            // Backward compatibility with legacy orders
-            const pCost = Number(cb.paperCost) || 0;
-            const fCost = Number(cb.filmCost) || 0;
-            const pkg = Number(cb.packaging) || 0;
-            const extra = Number(cb.extraCost) || 0;
-            const mat = Math.round((pCost + fCost + pkg) * 100) / 100;
-            const ship = extra > 0 ? extra : orderShipping;
+            // Backward compatibility with legacy orders / Google Sheets format
+            const pCost = Number(cb.paperCost ?? cb.paperTotal ?? 0) || 0;
+            const fCost = Number(cb.filmCost ?? cb.filmTotal ?? 0) || 0;
+            const pkg = Number(cb.packaging ?? cb.packagingCost ?? cb.pkg ?? 0) || 0;
+            const ship = Number(cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.actualShippingCost ?? o.extraCost ?? orderShipping) || 0;
+            const totalActual = Number(o.actualCost) || 0;
+
+            let mat = Math.round((pCost + fCost + pkg) * 100) / 100;
+            if (mat === 0 && totalActual > 0) {
+                mat = totalActual > ship
+                    ? Math.round((totalActual - ship) * 100) / 100
+                    : totalActual;
+            }
+
             return {
                 hasCost: true,
                 matCost: mat,
@@ -3050,16 +3068,19 @@
                 `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${formatBaht(p.cost, true)}/แผ่น • เหลือ ${formatNumClean(p.stock)})</option>`
             ).join('');
             fSel.innerHTML = `<option value="">-- ไม่ใช้ฟิล์ม --</option>` + state.films.map(f =>
-                `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)} (${formatBaht(f.costPerCm, true)}/ซม. • เหลือ ${formatNumClean(f.stockCm)})</option>`
+                `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)} (${formatBaht(f.costPerCm, true)}/ซม. • เหลือ ${formatNumClean(f.stockCm)} ซม.)</option>`
             ).join('');
 
-            const cb = o.costBreakdown || {};
-            const paperIdVal = cb.paperId || cb.paper || cb.paper_id || '';
-            const paperQtyVal = cb.paperQty ?? cb.sheets ?? cb.paperSheets ?? cb.qty ?? 0;
-            const filmIdVal = cb.filmId || cb.film || cb.film_id || '';
-            const filmCmVal = cb.filmCm ?? cb.cm ?? cb.filmLength ?? cb.filmQty ?? 0;
-            const pkgVal = cb.packaging ?? cb.packagingCost ?? cb.pkg ?? DEFAULT_PACKAGING;
-            const shipVal = cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.shipping ?? 0;
+            let cb = o.costBreakdown || {};
+            if (typeof cb === 'string' && cb.trim().startsWith('{')) {
+                try { cb = JSON.parse(cb); } catch (e) { cb = {}; }
+            }
+            const paperIdVal = cb.paperId || cb.paper || cb.paper_id || o.paperId || '';
+            const paperQtyVal = cb.paperQty ?? cb.sheets ?? cb.paperSheets ?? cb.qty ?? o.paperQty ?? 0;
+            const filmIdVal = cb.filmId || cb.film || cb.film_id || o.filmId || '';
+            const filmCmVal = cb.filmCm ?? cb.cm ?? cb.filmLength ?? cb.filmQty ?? o.filmCm ?? 0;
+            const pkgVal = cb.packaging ?? cb.packagingCost ?? cb.pkg ?? o.packaging ?? DEFAULT_PACKAGING;
+            const shipVal = cb.actualShippingCost ?? cb.shippingCost ?? cb.extraCost ?? o.actualShippingCost ?? o.extraCost ?? o.shipping ?? 0;
 
             pSel.value = (paperIdVal && Array.from(pSel.options).some(opt => opt.value === paperIdVal))
                 ? paperIdVal
