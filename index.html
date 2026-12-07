@@ -1857,13 +1857,27 @@
             updateSyncStatusUI('syncing', 'กำลังดึงข้อมูล...');
             try {
                 let json = null;
-                try {
-                    const fetchUrl = url + (url.includes('?') ? '&' : '?') + 'action=getAll&t=' + Date.now();
-                    const res = await fetch(fetchUrl, { redirect: 'follow' });
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    json = await res.json();
-                } catch (fetchErr) {
-                    // Fallback for iPad / iOS Safari Cross-Site Tracking restrictions
+                const candidateUrls = [
+                    url,
+                    url + (url.includes('?') ? '&' : '?') + 'action=getAll&t=' + Date.now()
+                ];
+
+                for (const targetUrl of candidateUrls) {
+                    try {
+                        const res = await fetch(targetUrl, { redirect: 'follow' });
+                        if (!res.ok) continue;
+                        const text = await res.text();
+                        const parsed = JSON.parse(text);
+                        if (parsed) {
+                            json = parsed;
+                            break;
+                        }
+                    } catch (_) {
+                        // Try next candidate URL
+                    }
+                }
+
+                if (!json) {
                     json = await pullViaJsonp(url);
                 }
 
@@ -1881,7 +1895,7 @@
             } catch (err) {
                 console.error('Pull Sheets error:', err);
                 updateSyncStatusUI('error', 'ดึงข้อมูลพลาด');
-                if (!silent) showToast('iPad ดึงข้อมูลไม่สำเร็จ ลองปิด "ป้องกันการติดตามข้ามเว็บไซต์" ในตั้งค่า Safari หรือใช้ไฟล์สำรอง .json แทนชั่วคราวนะคะ', 'error');
+                if (!silent) showToast('ดึงข้อมูลจาก Sheets ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ Web App (Anyone) หรืออินเทอร์เน็ตนะคะ', 'error');
             }
         }
 
