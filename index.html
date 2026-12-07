@@ -1784,42 +1784,35 @@
             } catch (e) {
                 console.error('Save LS error:', e);
             }
-            if (autoPush && getGasUrl()) {
-                pushToGoogleSheets(true);
-            }
-        }
+        function pullViaJsonp(url) {
+            return new Promise((resolve, reject) => {
+                const cbName = 'thu19JsonpCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+                const script = document.createElement('script');
+                const timer = setTimeout(() => {
+                    cleanup();
+                    reject(new Error('JSONP timeout'));
+                }, 12000);
 
-        function getGasUrl() {
-            const saved = localStorage.getItem(LS_GAS_URL_KEY);
-            return (saved && saved.trim()) ? saved.trim() : DEFAULT_GAS_URL;
-        }
+                function cleanup() {
+                    clearTimeout(timer);
+                    delete window[cbName];
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                }
 
-        async function pushToGoogleSheets(silent = false) {
-            const url = getGasUrl();
-            if (!url) {
-                if (!silent) showToast('กรุณากรอกลิงก์ Google Apps Script URL ก่อนนะคะ', 'error');
-                return;
-            }
-            updateSyncStatusUI('syncing', 'กำลังซิงก์...');
-            try {
-                const payload = {
-                    action: 'saveAll',
-                    data: state.data,
-                    updatedAt: new Date().toISOString()
+                window[cbName] = (resData) => {
+                    cleanup();
+                    resolve(resData);
                 };
-                await fetch(url, {
-                    method: 'POST',
-                    mode: 'no-cors',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify(payload)
-                });
-                updateSyncStatusUI('connected', 'ซิงก์แล้ว');
-                if (!silent) showToast('ส่งข้อมูลขึ้น Google Sheets เรียบร้อยแล้วค่ะ ☁️', 'success');
-            } catch (err) {
-                console.error('Push Sheets error:', err);
-                updateSyncStatusUI('error', 'ซิงก์พลาด');
-                if (!silent) showToast('ส่งข้อมูลไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตหรือลิงก์', 'error');
-            }
+
+                script.onerror = () => {
+                    cleanup();
+                    reject(new Error('JSONP script load error'));
+                };
+
+                const sep = url.includes('?') ? '&' : '?';
+                script.src = `${url}${sep}action=getAll&callback=${cbName}&prefix=${cbName}&t=${Date.now()}`;
+                document.body.appendChild(script);
+            });
         }
 
         async function pullFromGoogleSheets(silent = false) {
@@ -1830,11 +1823,18 @@
             }
             updateSyncStatusUI('syncing', 'กำลังดึงข้อมูล...');
             try {
-                const fetchUrl = url + (url.includes('?') ? '&' : '?') + 'action=getAll&t=' + Date.now();
-                const res = await fetch(fetchUrl);
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                const json = await res.json();
-                const incoming = json.data || json;
+                let json = null;
+                try {
+                    const fetchUrl = url + (url.includes('?') ? '&' : '?') + 'action=getAll&t=' + Date.now();
+                    const res = await fetch(fetchUrl, { redirect: 'follow' });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    json = await res.json();
+                } catch (fetchErr) {
+                    // Fallback for iPad / iOS Safari Cross-Site Tracking restrictions
+                    json = await pullViaJsonp(url);
+                }
+
+                const incoming = (json && json.data) ? json.data : json;
                 if (incoming && (Array.isArray(incoming.orders) || Array.isArray(incoming.catalog))) {
                     state.data = normalizeAllData(incoming);
                     localStorage.setItem(LS_DATA_KEY, JSON.stringify(state.data));
@@ -1848,7 +1848,7 @@
             } catch (err) {
                 console.error('Pull Sheets error:', err);
                 updateSyncStatusUI('error', 'ดึงข้อมูลพลาด');
-                if (!silent) showToast('ดึงข้อมูลไม่สำเร็จ (หากเปิดบน iPad ให้เปิดในแอป Safari โดยตรงนะคะ)', 'error');
+                if (!silent) showToast('iPad ดึงข้อมูลไม่สำเร็จ ลองปิด "ป้องกันการติดตามข้ามเว็บไซต์" ในตั้งค่า Safari หรือใช้ไฟล์สำรอง .json แทนชั่วคราวนะคะ', 'error');
             }
         }
 
