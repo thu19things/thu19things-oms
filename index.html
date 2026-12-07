@@ -2076,11 +2076,29 @@ ${itemLines.join('\n')}
             }
             updateSyncStatusUI('syncing', 'กำลังส่งข้อมูล...');
             try {
+                // Prepare payload compatible with thu19things-DB Apps Script (orders, papers, films, etc.)
+                const syncPayload = {
+                    ...state.data,
+                    orders: state.data.orders.map(o => ({
+                        ...o,
+                        id: o.orderNo || o.id,
+                        details: o.itemsSummary || o.details || ''
+                    })),
+                    papers: state.data.papers.map(p => ({
+                        ...p,
+                        cost: p.costPerSheet !== undefined ? p.costPerSheet : (p.cost || 0)
+                    })),
+                    films: state.data.films.map(f => ({
+                        ...f,
+                        rollType: f.rollSize || f.rollType || ''
+                    }))
+                };
+
                 await fetch(url, {
                     method: 'POST',
                     mode: 'no-cors',
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify({ action: 'saveAll', data: state.data })
+                    body: JSON.stringify(syncPayload)
                 });
                 updateSyncStatusUI('connected', 'ซิงก์แล้ว');
                 if (!silent) showToast('ส่งข้อมูลขึ้น Google Sheets เรียบร้อยแล้วค่ะ ☁️', 'success');
