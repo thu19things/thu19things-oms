@@ -1578,11 +1578,280 @@
     <script>
         const LS_DATA_KEY = 'thu19things_oms_data_v3';
         const LS_GAS_URL_KEY = 'thu19things_gas_url';
-        const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxZbVJuGCKqSfFT46_i0FGr_kT1x4WDIUp0cQSLd_7F8qItJTJqi7F-SfrDTKkLP5_Y/exec';
+        const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxKdu1a5gyiiynuIxdDPjXqcD1nSXpvqUo-hHRk8WhBZVN_A6FbJUPS_-18jwKuSr2g-A/exec';
         const LS_PIN_KEY = 'thu19things_app_pin';
         const LS_LOGO_KEY = 'thu19things_custom_logo';
         const SS_PIN_UNLOCKED_KEY = 'thu19things_pin_unlocked';
         const DEFAULT_PACKAGING = 5;
+
+        // --- Core Helpers & Utilities ---
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function getTodayISO() {
+            const d = new Date();
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function formatThaiDateShort(isoStr) {
+            if (!isoStr) return '';
+            const parts = String(isoStr).split('T')[0].split('-');
+            if (parts.length < 3) return isoStr;
+            const y = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const day = parseInt(parts[2], 10);
+            const shortYear = String((y + 543)).slice(-2);
+            return `${day} ${THAI_MONTHS_SHORT[m] || ''} ${shortYear}`;
+        }
+
+        function formatMoney(num) {
+            return Number(num || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function formatMoneyClean(num) {
+            const n = Number(num || 0);
+            return Number.isInteger(n)
+                ? n.toLocaleString('en-US')
+                : n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-matchaDeep text-white' :
+                            type === 'error' ? 'bg-roseDeep text-white' :
+                            'bg-inkWarm text-white';
+            toast.className = `toast-enter px-4 py-2.5 rounded-full shadow-lg text-xs font-semibold ${bgClass}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 3200);
+        }
+
+        function copyTextFallback(text, successMsg = 'คัดลอกข้อความแล้วค่ะ 📋') {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (e) {
+                showToast('คัดลอกไม่สำเร็จ กรุณากดคัดลอกด้วยตนเองนะคะ', 'error');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function openModal(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        }
+
+        function generateNextOrderNo() {
+            const mm = String(state.selectedMonth + 1).padStart(2, '0');
+            const yy = String(state.selectedYear).slice(-2);
+            const prefix = `${mm}${yy}-`;
+            let maxSeq = 0;
+            state.data.orders.forEach(o => {
+                const no = String(o.orderNo || '').trim();
+                if (no.startsWith(prefix)) {
+                    const num = parseInt(no.slice(prefix.length), 10);
+                    if (!isNaN(num) && num > maxSeq) maxSeq = num;
+                }
+            });
+            return `${prefix}${String(maxSeq + 1).padStart(2, '0')}`;
+        }
+
+        function getOrderMaterialAndShippingCost(o) {
+            const cb = o.costBreakdown && typeof o.costBreakdown === 'object' ? o.costBreakdown : {};
+            const totalActual = Number(o.actualCost || cb.totalCost || 0);
+            let pCost = Number(cb.paperCost || 0);
+            if (Array.isArray(cb.papers) && cb.papers.length > 0) {
+                pCost = cb.papers.reduce((s, p) => s + Number(p.subtotal || (Number(p.qty || 0) * Number(p.unitCost || 0))), 0);
+            }
+            let fCost = Number(cb.filmCost || 0);
+            if (Array.isArray(cb.films) && cb.films.length > 0) {
+                fCost = cb.films.reduce((s, f) => s + Number(f.subtotal || (Number(f.qty || 0) * Number(f.rate || 0))), 0);
+            }
+            const pkg = Number(cb.packagingCost || 0);
+            const ship = Number(cb.actualShippingCost !== undefined ? cb.actualShippingCost : (cb.extraCost || 0));
+
+            let mat = pCost + fCost + pkg;
+            if (pCost === 0 && fCost === 0 && totalActual > 0) {
+                mat = Math.max(0, totalActual - ship);
+                if (mat === 0 && totalActual > 0) mat = totalActual;
+            }
+            const totalCost = totalActual > 0 ? totalActual : (mat + ship);
+            const hasRecorded = totalCost > 0 || o.actualCost !== undefined;
+            return { materialCost: mat, shippingCost: ship, totalCost, hasRecorded };
+        }
+
+        function buildQuickQuoteMessage() {
+            const orderNo = document.getElementById('quoteOrderNoInput')?.value.trim() || generateNextOrderNo();
+            const round = document.getElementById('quoteRoundInput')?.value.trim() || 'DD/MM';
+            const discount = Number(document.getElementById('quoteDiscountInput')?.value || 0);
+            const shipping = Number(document.getElementById('quoteShippingInput')?.value || 0);
+
+            const itemLines = [];
+            const sumParts = [];
+            let subtotal = 0;
+
+            state.quickQuoteItems.forEach(q => {
+                const units = q.allowSplit
+                    ? (Number(q.designs || 0) * Number(q.perDesign || 0)) + Number(q.extraMix || 0)
+                    : Number(q.qty || 0);
+                const sub = units * Number(q.price || 0);
+                subtotal += sub;
+                sumParts.push(formatMoneyClean(sub));
+
+                if (q.allowSplit && Number(q.designs || 0) > 0) {
+                    const mixNote = Number(q.extraMix || 0) > 0 ? ` + คละ ${q.extraMix} ${q.unit}` : '';
+                    itemLines.push(`- ${q.name} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit}${mixNote} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                } else {
+                    itemLines.push(`- ${q.name} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                }
+            });
+
+            if (itemLines.length === 0) {
+                itemLines.push('- (ยังไม่ได้เลือกรายการสินค้า)');
+            }
+
+            if (discount > 0) sumParts.push(`-${formatMoneyClean(discount)}`);
+            if (shipping > 0) sumParts.push(formatMoneyClean(shipping));
+            const grandTotal = Math.max(0, subtotal - discount + shipping);
+            const equationText = sumParts.length > 0 ? `${sumParts.join('+')} = ${formatMoneyClean(grandTotal)} บาท` : `${formatMoneyClean(grandTotal)} บาท`;
+
+            return `✴︎ รายการสั่งผลิต ${orderNo}  🪷
+
+${itemLines.join('\n')}
+
+( 🚛 EMS ${formatMoneyClean(shipping)}฿ รอบส่ง ${round} ) 
+ยอดชำระทั้งหมด = ${equationText}
+
+🍀 ช่องทางการชำระเงิน
+พร้อมเพย์ : 0610899305
+ชื่อบัญชี : Phitchaya F. / พิชญา เฝ้าหนองดู่
+
+˚˖𓍢ִ໋❀ รบกวนตรวจสอบรายการก่อนชำระเงิน หากชำระเรียบร้อยแล้วส่งสลิป + ชื่อ, ที่อยู่, เบอร์โทรศัพท์และรหัสไปรษณีย์ให้ครบถ้วนด้วยนะคะ (กรณีต้องการเปลี่ยนที่อยู่จัดส่ง รบกวนแจ้งภายในวันที่ชำระเงิน หากข้ามวันมีค่าปรับ 5 บาท/ครั้ง/ออเดอร์)`;
+        }
+
+        function buildReceiptConfirmMessage(o) {
+            const orderNo = o.orderNo || 'MMYY-NN';
+            const round = o.round || 'DD/MM';
+            return `✅ รับยอดคิว ${orderNo} (🚛 รอบส่ง ${round})
+
+— หลังพิมพ์เสร็จเราจะส่งรูปภาพสินค้าทั้งหมดให้อีกครั้งก่อนลงกล่องนะคะ 𐔌՞ ܸ.ˬ.ܸ՞𐦯
+
+🍀 อย่าลืมสแกน QR Code เพื่อสะสมแต้มรับสิทธิประโยชน์นะคะ ขอบพระคุณที่ใช้บริการ thu19things ค่ะ ♥️`;
+        }
+
+        function buildTrackingMessage(o) {
+            return `🚚 แจ้งเลขพัสดุจัดส่งเรียบร้อยแล้วค่ะ (คิว ${o.orderNo})\n\n📦 เลขพัสดุ EMS : ${o.tracking}\nเช็กสถานะได้ที่ : https://track.thailandpost.co.th\n\nขอบพระคุณที่อุดหนุน thu19things นะคะ ♥️`;
+        }
+
+        function initBrandLogo() {
+            const savedLogo = localStorage.getItem(LS_LOGO_KEY);
+            if (savedLogo) {
+                const img1 = document.getElementById('brandLogoImg');
+                const img2 = document.getElementById('pinLockLogoImg');
+                if (img1) { img1.src = savedLogo; img1.style.display = 'block'; }
+                if (img2) { img2.src = savedLogo; img2.style.display = 'block'; }
+            }
+            document.getElementById('brandLogoUploadInput')?.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const dataUrl = String(reader.result || '');
+                    localStorage.setItem(LS_LOGO_KEY, dataUrl);
+                    const img1 = document.getElementById('brandLogoImg');
+                    const img2 = document.getElementById('pinLockLogoImg');
+                    if (img1) { img1.src = dataUrl; img1.style.display = 'block'; }
+                    if (img2) { img2.src = dataUrl; img2.style.display = 'block'; }
+                    showToast('อัปเดตรูปโลโก้ร้านเรียบร้อยแล้วค่ะ 🌸', 'success');
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function initTopDateControls() {
+            const monthSel = document.getElementById('monthSelect');
+            const yearSel = document.getElementById('yearSelect');
+            const now = new Date();
+            const curYear = now.getFullYear();
+
+            if (yearSel) {
+                const years = [];
+                for (let y = curYear - 2; y <= curYear + 2; y++) years.push(y);
+                yearSel.innerHTML = years.map(y => `<option value="${y}">${y + 543}</option>`).join('');
+                yearSel.value = String(state.selectedYear);
+                yearSel.addEventListener('change', () => {
+                    state.selectedYear = parseInt(yearSel.value, 10);
+                    renderAll();
+                });
+            }
+            if (monthSel) {
+                monthSel.value = String(state.selectedMonth);
+                monthSel.addEventListener('change', () => {
+                    state.selectedMonth = parseInt(monthSel.value, 10);
+                    renderAll();
+                });
+            }
+            document.getElementById('btnCurrentMonth')?.addEventListener('click', () => {
+                const d = new Date();
+                state.selectedMonth = d.getMonth();
+                state.selectedYear = d.getFullYear();
+                if (monthSel) monthSel.value = String(state.selectedMonth);
+                if (yearSel) yearSel.value = String(state.selectedYear);
+                renderAll();
+                showToast('กลับมาแสดงข้อมูลเดือนปัจจุบันแล้วค่ะ 📅', 'info');
+            });
+        }
+
+        function updatePinLockUI() {
+            const pin = localStorage.getItem(LS_PIN_KEY);
+            const icon = document.getElementById('pinLockBtnIcon');
+            const label = document.getElementById('pinLockBtnLabel');
+            const statusBox = document.getElementById('pinCurrentStatusBox');
+            const activeActions = document.getElementById('pinActiveActions');
+            if (pin) {
+                if (icon) icon.textContent = '🔒';
+                if (label) label.textContent = 'ล็อกอยู่';
+                if (statusBox) statusBox.textContent = 'สถานะปัจจุบัน: เปิดใช้งานรหัส PIN ล็อกหน้าเว็บอยู่ค่ะ 🔒';
+                activeActions?.classList.remove('hidden');
+                activeActions?.classList.add('grid');
+            } else {
+                if (icon) icon.textContent = '🔓';
+                if (label) label.textContent = 'ตั้งรหัส';
+                if (statusBox) statusBox.textContent = 'สถานะปัจจุบัน: ยังไม่ได้ตั้งรหัสผ่านล็อกหน้าเว็บ';
+                activeActions?.classList.add('hidden');
+                activeActions?.classList.remove('grid');
+            }
+        }
 
         function updateSyncStatusUI(status, text) {
             const dot = document.getElementById('syncStatusDot');
@@ -1790,8 +2059,13 @@
         }
 
         function getGasUrl() {
+            const oldUrl = 'https://script.google.com/macros/s/AKfycbxZbVJuGCKqSfFT46_i0FGr_kT1x4WDIUp0cQSLd_7F8qItJTJqi7F-SfrDTKkLP5_Y/exec';
             const saved = (localStorage.getItem(LS_GAS_URL_KEY) || '').trim();
-            return saved || DEFAULT_GAS_URL;
+            if (!saved || saved === oldUrl) {
+                localStorage.setItem(LS_GAS_URL_KEY, DEFAULT_GAS_URL);
+                return DEFAULT_GAS_URL;
+            }
+            return saved;
         }
 
         async function pushToGoogleSheets(silent = false) {
@@ -1839,11 +2113,11 @@
 
                 script.onerror = () => {
                     cleanup();
-                    reject(new Error('JSONP script load error'));
+                    reject(new Error('ไม่สามารถโหลดสคริปต์จาก Google Sheets ได้ (อาจถูกบล็อกโดยเบราว์เซอร์หรือพรีวิว)'));
                 };
 
                 const sep = url.includes('?') ? '&' : '?';
-                script.src = `${url}${sep}action=getAll&callback=${cbName}&prefix=${cbName}&t=${Date.now()}`;
+                script.src = `${url}${sep}callback=${cbName}&t=${Date.now()}`;
                 document.body.appendChild(script);
             });
         }
@@ -1864,7 +2138,12 @@
 
                 for (const targetUrl of candidateUrls) {
                     try {
-                        const res = await fetch(targetUrl, { redirect: 'follow' });
+                        const res = await fetch(targetUrl, {
+                            method: 'GET',
+                            mode: 'cors',
+                            credentials: 'omit',
+                            redirect: 'follow'
+                        });
                         if (!res.ok) continue;
                         const text = await res.text();
                         const parsed = JSON.parse(text);
@@ -1877,7 +2156,7 @@
                     }
                 }
 
-                if (!json) {
+                if (!json && !window.location.protocol.startsWith('blob')) {
                     json = await pullViaJsonp(url);
                 }
 
@@ -1889,322 +2168,19 @@
                     updateSyncStatusUI('connected', 'ซิงก์แล้ว');
                     if (!silent) showToast('ดึงข้อมูลล่าสุดจาก Google Sheets สำเร็จค่ะ ✨', 'success');
                 } else {
-                    updateSyncStatusUI('connected', 'ซิงก์แล้ว');
-                    if (!silent) showToast('ไม่พบข้อมูลในชีต หรือชีตยังว่างอยู่ค่ะ', 'info');
-                }
-            } catch (err) {
-                console.error('Pull Sheets error:', err);
-                updateSyncStatusUI('error', 'ดึงข้อมูลพลาด');
-                if (!silent) showToast('ดึงข้อมูลจาก Sheets ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ Web App (Anyone) หรืออินเทอร์เน็ตนะคะ', 'error');
-            }
-        }
-
-        // --- Utility Helpers ---
-        function getTodayISO() {
-            const d = new Date();
-            const yyyy = d.getFullYear();
-            const mm = String(d.getMonth() + 1).padStart(2, '0');
-            const dd = String(d.getDate()).padStart(2, '0');
-            return `${yyyy}-${mm}-${dd}`;
-        }
-
-        function formatThaiDateShort(isoStr) {
-            if (!isoStr) return '-';
-            const parts = String(isoStr).split('T')[0].split('-');
-            if (parts.length !== 3) return isoStr;
-            const y = (parseInt(parts[0], 10) + 543) % 100;
-            const m = parseInt(parts[1], 10) - 1;
-            const d = parseInt(parts[2], 10);
-            return `${d} ${THAI_MONTHS_SHORT[m] || ''} ${y}`;
-        }
-
-        function formatMoney(num) {
-            const n = Number(num || 0);
-            return n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        }
-
-        function formatMoneyClean(num) {
-            const n = Number(num || 0);
-            return Number.isInteger(n) ? n.toLocaleString('th-TH') : formatMoney(n);
-        }
-
-        function escapeHtml(str) {
-            return String(str || '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
-        function showToast(msg, type = 'success') {
-            const container = document.getElementById('toastContainer');
-            if (!container) return;
-            const el = document.createElement('div');
-            const bgClass = type === 'error' ? 'bg-roseDeep text-white' :
-                            type === 'info' ? 'bg-slateBlue text-white' :
-                            'bg-matchaDeep text-white';
-            el.className = `toast-enter px-4 py-2.5 rounded-full shadow-lg text-xs font-semibold flex items-center gap-2 ${bgClass}`;
-            el.textContent = msg;
-            container.appendChild(el);
-            setTimeout(() => {
-                el.style.opacity = '0';
-                el.style.transition = 'opacity 0.25s ease';
-                setTimeout(() => el.remove(), 260);
-            }, 2600);
-        }
-
-        function copyTextFallback(text, successMsg = 'คัดลอกข้อความเรียบร้อยแล้วค่ะ 📋') {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            try {
-                document.execCommand('copy');
-                showToast(successMsg, 'success');
-            } catch (err) {
-                showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณากดคัดลอกเองนะคะ', 'error');
-            }
-            document.body.removeChild(ta);
-        }
-
-        function openModal(id) {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.classList.remove('hidden');
-            el.classList.add('flex');
-        }
-
-        function closeModal(id) {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.classList.add('hidden');
-            el.classList.remove('flex');
-        }
-
-        function generateNextOrderNo(monthIdx, yearNum) {
-            const m = monthIdx !== undefined ? monthIdx : state.selectedMonth;
-            const y = yearNum !== undefined ? yearNum : state.selectedYear;
-            const mm = String(m + 1).padStart(2, '0');
-            const yy = String(y).slice(-2);
-            const prefix = `${mm}${yy}-`;
-            let maxSeq = 0;
-            state.data.orders.forEach(o => {
-                const no = String(o.orderNo || '');
-                if (no.startsWith(prefix)) {
-                    const num = parseInt(no.slice(prefix.length), 10);
-                    if (!isNaN(num) && num > maxSeq) maxSeq = num;
-                }
-            });
-            return `${prefix}${String(maxSeq + 1).padStart(2, '0')}`;
-        }
-
-        // --- Order Cost Calculation Helper ---
-        function getOrderMaterialAndShippingCost(o) {
-            const cb = o.costBreakdown || {};
-            let pCost = 0;
-            let fCost = 0;
-
-            if (Array.isArray(cb.papers) && cb.papers.length > 0) {
-                pCost = cb.papers.reduce((sum, p) => sum + Number(p.subtotal !== undefined ? p.subtotal : (Number(p.qty || 0) * Number(p.unitCost || 0))), 0);
-            } else if (cb.paperCost !== undefined) {
-                pCost = Number(cb.paperCost || 0);
-            }
-
-            if (Array.isArray(cb.films) && cb.films.length > 0) {
-                fCost = cb.films.reduce((sum, f) => sum + Number(f.subtotal !== undefined ? f.subtotal : (Number(f.qty || f.cmDeducted || 0) * Number(f.rate || 0))), 0);
-            } else if (cb.filmCost !== undefined) {
-                fCost = Number(cb.filmCost || 0);
-            }
-
-            const pkg = Number(cb.packagingCost !== undefined ? cb.packagingCost : (cb.packaging !== undefined ? cb.packaging : 0));
-            const shipActual = Number(cb.actualShippingCost !== undefined ? cb.actualShippingCost : (cb.extraCost !== undefined ? cb.extraCost : 0));
-            const hasRecorded = (o.actualCost !== undefined && o.actualCost !== null && o.actualCost !== '') || (cb && Object.keys(cb).length > 0);
-            const totalActual = Number(o.actualCost || cb.totalCost || 0);
-
-            let mat = pCost + fCost + pkg;
-            if (pCost === 0 && fCost === 0 && totalActual > 0) {
-                mat = Math.max(0, totalActual - shipActual);
-            }
-
-            return {
-                hasRecorded,
-                materialCost: mat,
-                shippingCost: shipActual,
-                totalCost: mat + shipActual
-            };
-        }
-
-        // --- Messages Builders ---
-        function buildTrackingMessage(o) {
-            const no = o.orderNo || '-';
-            const cust = o.customer || 'คุณลูกค้า';
-            const track = o.tracking || '(รออัปเดตเลขพัสดุ)';
-            return `ขออนุญาตแจ้งเลขพัสดุออเดอร์ ${no} (${cust}) ค่ะ 🙏🏽♥️\n\nไปรษณีย์ไทย (EMS) — ${track}\n\n─ หากได้รับแล้วสามารถรีวิวเพื่อเป็นกำลังใจให้แม่ค้าได้ที่ #reviewthu9teen ขอบคุณคุณลูกค้าที่อุดหนุนมาก ๆ เลยนะคะ ♡`;
-        }
-
-        function buildReceiptConfirmMessage(o) {
-            const no = o.orderNo || 'MMYY-NN';
-            const round = o.round || 'DD/MM';
-            return `✅ รับยอดคิว ${no} (🚛 รอบส่ง ${round})\n\n— หลังพิมพ์เสร็จเราจะส่งรูปภาพสินค้าทั้งหมดให้อีกครั้งก่อนลงกล่องนะคะ 𐔌՞ ܸ.ˬ.ܸ՞𐦯\n\n🍀 อย่าลืมสแกน QR Code เพื่อสะสมแต้มรับสิทธิประโยชน์นะคะ ขอบพระคุณที่ใช้บริการ thu19things ค่ะ ♥️`;
-        }
-
-        function buildQuickQuoteMessage() {
-            const orderNo = (document.getElementById('quoteOrderNoInput')?.value || '').trim() || generateNextOrderNo();
-            const round = (document.getElementById('quoteRoundInput')?.value || '').trim() || 'DD/MM';
-            const discount = Number(document.getElementById('quoteDiscountInput')?.value || 0);
-            const shipping = Number(document.getElementById('quoteShippingInput')?.value || 0);
-
-            let itemLines = [];
-            let priceTerms = [];
-            let itemsSubtotal = 0;
-
-            state.quickQuoteItems.forEach(q => {
-                const unitPrice = Number(q.price || 0);
-                let totalUnits = 0;
-                let detailDesc = '';
-                if (q.allowSplit) {
-                    const designs = Math.max(0, Number(q.designs || 0));
-                    const perDesign = Math.max(0, Number(q.perDesign || 0));
-                    const extraMix = Math.max(0, Number(q.extraMix || 0));
-                    totalUnits = (designs * perDesign) + extraMix;
-                    const parts = [];
-                    if (designs > 0 && perDesign > 0) parts.push(`${designs} ลาย ลายละ ${perDesign} ${q.unit}`);
-                    if (extraMix > 0) parts.push(`คละลาย ${extraMix} ${q.unit}`);
-                    detailDesc = parts.length ? `${parts.join(' + ')} รวม ${totalUnits} ${q.unit}` : `รวม ${totalUnits} ${q.unit}`;
-                } else {
-                    totalUnits = Math.max(0, Number(q.qty || 0));
-                    detailDesc = `รวม ${totalUnits} ${q.unit}`;
-                }
-                const lineTotal = totalUnits * unitPrice;
-                itemsSubtotal += lineTotal;
-                if (lineTotal > 0) priceTerms.push(formatMoneyClean(lineTotal));
-                itemLines.push(`- ${q.name} (${detailDesc} ${q.unit}ละ ${formatMoneyClean(unitPrice)}฿ ทั้งหมด ${formatMoneyClean(lineTotal)} บาท)`);
-            });
-
-            if (itemLines.length === 0) {
-                itemLines.push('- (ยังไม่ได้เลือกรายการสินค้า)');
-            }
-
-            if (discount > 0) {
-                itemLines.push(`- ส่วนลดพิเศษ -${formatMoneyClean(discount)} บาท`);
-                priceTerms.push(`-${formatMoneyClean(discount)}`);
-            }
-            if (shipping > 0) {
-                priceTerms.push(formatMoneyClean(shipping));
-            }
-
-            const grandTotal = Math.max(0, itemsSubtotal - discount + shipping);
-            const exprStr = priceTerms.length > 1
-                ? `${priceTerms.join('+').replace(/\+-/g, '-')} = ${formatMoneyClean(grandTotal)} บาท`
-                : `${formatMoneyClean(grandTotal)} บาท`;
-
-            return `✴︎ รายการสั่งผลิต ${orderNo}  🪷\n\n${itemLines.join('\n')}\n\n( 🚛 EMS ${formatMoneyClean(shipping)}฿ รอบส่ง ${round} ) \nยอดชำระทั้งหมด = ${exprStr}\n\n🍀 ช่องทางการชำระเงิน\nพร้อมเพย์ : 0610899305\nชื่อบัญชี : Phitchaya F. / พิชญา เฝ้าหนองดู่\n\n˚˖𓍢ִ໋❀ รบกวนตรวจสอบรายการก่อนชำระเงิน หากชำระเรียบร้อยแล้วส่งสลิป + ชื่อ, ที่อยู่, เบอร์โทรศัพท์และรหัสไปรษณีย์ให้ครบถ้วนด้วยนะคะ (กรณีต้องการเปลี่ยนที่อยู่จัดส่ง รบกวนแจ้งภายในวันที่ชำระเงิน หากข้ามวันมีค่าปรับ 5 บาท/ครั้ง/ออเดอร์)`;
-        }
-
-        // --- Top Bar & PIN Lock & Custom Logo ---
-        function initTopDateControls() {
-            const mSel = document.getElementById('monthSelect');
-            const ySel = document.getElementById('yearSelect');
-            const btnToday = document.getElementById('btnCurrentMonth');
-            const now = new Date();
-            const curY = now.getFullYear();
-
-            if (ySel) {
-                ySel.innerHTML = '';
-                for (let y = curY - 2; y <= curY + 2; y++) {
-                    const opt = document.createElement('option');
-                    opt.value = y;
-                    opt.textContent = String(y + 543);
-                    ySel.appendChild(opt);
-                }
-                ySel.value = state.selectedYear;
-                ySel.addEventListener('change', () => {
-                    state.selectedYear = parseInt(ySel.value, 10);
-                    renderAll();
-                });
-            }
-            if (mSel) {
-                mSel.value = state.selectedMonth;
-                mSel.addEventListener('change', () => {
-                    state.selectedMonth = parseInt(mSel.value, 10);
-                    renderAll();
-                });
-            }
-            if (btnToday) {
-                const shortYear = (now.getFullYear() + 543) % 100;
-                btnToday.textContent = `📅 ${now.getDate()} ${THAI_MONTHS_SHORT[now.getMonth()]} ${shortYear}`;
-                btnToday.addEventListener('click', () => {
-                    const d = new Date();
-                    state.selectedMonth = d.getMonth();
-                    state.selectedYear = d.getFullYear();
-                    if (mSel) mSel.value = state.selectedMonth;
-                    if (ySel) ySel.value = state.selectedYear;
-                    renderAll();
-                });
-            }
-        }
-
-        function initBrandLogo() {
-            const savedLogo = localStorage.getItem(LS_LOGO_KEY);
-            const applyLogoSrc = (src) => {
-                ['brandLogoImg', 'pinLockLogoImg'].forEach(id => {
-                    const img = document.getElementById(id);
-                    if (img) {
-                        img.src = src;
-                        img.style.display = 'block';
-                        if (img.nextElementSibling) img.nextElementSibling.style.display = 'none';
-                    }
-                });
-            };
-            if (savedLogo) applyLogoSrc(savedLogo);
-
-            const fileInput = document.getElementById('brandLogoUploadInput');
-            if (fileInput) {
-                fileInput.addEventListener('change', (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                        const dataUrl = String(reader.result || '');
-                        if (dataUrl.length > 1500000) {
-                            showToast('ไฟล์รูปใหญ่เกินไป กรุณาเลือกรูปขนาดเล็กกว่า 1MB นะคะ', 'error');
-                            return;
+                    updateSyncStatusUI(window.location.protocol.startsWith('blob') ? 'disconnected' : 'connected', window.location.protocol.startsWith('blob') ? 'โหมดพรีวิว' : 'ซิงก์แล้ว');
+                    if (!silent) {
+                        if (window.location.protocol.startsWith('blob')) {
+                            showToast('หน้าพรีวิวนี้บล็อกการเชื่อม Google Sheets อัตโนมัติ แนะนำอัปขึ้น GitHub Pages เพื่อซิงก์จริงนะคะ ☁️', 'info');
+                        } else {
+                            showToast('ไม่พบข้อมูลในชีต หรือชีตยังว่างอยู่ค่ะ', 'info');
                         }
-                        localStorage.setItem(LS_LOGO_KEY, dataUrl);
-                        applyLogoSrc(dataUrl);
-                        showToast('อัปเดตรูปโลโก้เรียบร้อยแล้วค่ะ 🎀', 'success');
-                    };
-                    reader.readAsDataURL(file);
-                });
-            }
-        }
-
-        function updatePinLockUI() {
-            const pin = localStorage.getItem(LS_PIN_KEY);
-            const icon = document.getElementById('pinLockBtnIcon');
-            const label = document.getElementById('pinLockBtnLabel');
-            const statusBox = document.getElementById('pinCurrentStatusBox');
-            const activeActions = document.getElementById('pinActiveActions');
-
-            if (pin) {
-                if (icon) icon.textContent = '🔒';
-                if (label) label.textContent = 'ล็อกอยู่';
-                if (statusBox) statusBox.innerHTML = '✅ <b>เปิดใช้งานล็อกรหัสผ่านแล้ว</b> (ตั้งรหัส PIN ' + pin.length + ' หลักไว้)';
-                if (activeActions) {
-                    activeActions.classList.remove('hidden');
-                    activeActions.classList.add('grid');
+                    }
                 }
-            } else {
-                if (icon) icon.textContent = '🔓';
-                if (label) label.textContent = 'ตั้งรหัส';
-                if (statusBox) statusBox.innerHTML = 'ℹ️ <b>ยังไม่ได้ตั้งรหัสผ่าน</b> — ใครที่มีลิงก์สามารถเปิดดูหน้าเว็บได้ทันที';
-                if (activeActions) {
-                    activeActions.classList.add('hidden');
-                    activeActions.classList.remove('grid');
+            } catch (err) {
+                updateSyncStatusUI('error', 'ดึงข้อมูลพลาด');
+                if (!silent) {
+                    showToast(`ดึงข้อมูลไม่สำเร็จ (${err.message || 'CORS/URL'}) ลองตรวจลิงก์ Web App ล่าสุดนะคะ`, 'error');
                 }
             }
         }
