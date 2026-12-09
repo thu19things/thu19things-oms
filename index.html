@@ -516,6 +516,10 @@
                                     <p class="text-xs text-inkMuted">จัดการรายการสินค้า ราคาต่อหน่วย และกติกาส่วนลดอัตโนมัติ</p>
                                 </div>
                                 <div class="flex items-center gap-2 flex-wrap shrink-0">
+                                    <button id="btnManageShopPromos" type="button"
+                                        class="px-3.5 py-2 rounded-full bg-matchaSoft hover:bg-matchaBar text-matchaDeep border border-[#C6E1BE] text-xs font-semibold transition cursor-pointer">
+                                        🎁 โปรโมชั่นร้าน
+                                    </button>
                                     <button id="btnManageCatalogCategories" type="button"
                                         class="px-3.5 py-2 rounded-full bg-pastelBlue hover:brightness-95 text-slateBlue text-xs font-semibold transition cursor-pointer">
                                         📂 ประเภทสินค้า
@@ -1625,6 +1629,50 @@
         </div>
     </div>
 
+    <!-- 11B. Shop-Wide Auto Promo Rules Modal -->
+    <div id="shopPromosModal" class="modal-backdrop fixed inset-0 z-50 hidden items-center justify-center bg-black/35 backdrop-blur-xs p-3 sm:p-4">
+        <div class="bg-creamBg border border-pinkDivider rounded-[24px] w-full max-w-md shadow-xl overflow-hidden">
+            <div class="px-5 py-3.5 bg-matchaBar border-b border-[#C6E1BE] flex items-center justify-between">
+                <h3 class="font-display font-bold text-base text-matchaDeep">🎁 ตั้งค่าโปรโมชั่นร้าน (Add-On อัตโนมัติ)</h3>
+                <button type="button" data-close-modal="shopPromosModal" class="w-8 h-8 rounded-full bg-white/80 text-inkWarm flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <div class="p-5 space-y-4 text-xs sm:text-sm">
+                <form id="addShopPromoForm" class="p-3.5 rounded-2xl bg-white border border-pinkDivider space-y-2.5">
+                    <span class="block text-xs font-bold text-roseDeep">+ เพิ่มกติกาโปรโมชั่นใหม่</span>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] text-inkWarm mb-0.5">เมื่อซื้อยอดรวมครบ (฿) *</label>
+                            <input id="promoMinSpendInput" type="number" min="1" step="any" required placeholder="เช่น 1000" class="soft-input text-xs text-center font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] text-inkWarm mb-0.5">ประเภทสิทธิพิเศษ *</label>
+                            <select id="promoRewardTypeSelect" class="soft-select text-xs">
+                                <option value="FREE_SHIPPING">🚚 ส่งฟรีอัตโนมัติ (0฿)</option>
+                                <option value="DISCOUNT_PERCENT">💸 ลดราคาเพิ่ม (%)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="promoDiscountValBox" class="hidden">
+                        <label class="block text-[10px] text-inkWarm mb-0.5">เปอร์เซ็นต์ที่ลดเพิ่ม (%) *</label>
+                        <input id="promoDiscountValInput" type="number" min="1" max="100" step="any" placeholder="เช่น 10" class="soft-input text-xs text-center font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-inkWarm mb-0.5">ชื่อโปรโมชั่น (แสดงในข้อความแจ้งยอด)</label>
+                        <input id="promoTitleInput" type="text" placeholder="เช่น โปรซื้อครบ 1,000฿ ลดเพิ่ม 10%" class="soft-input text-xs">
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-full bg-matchaDeep hover:bg-matchaDark text-white text-xs font-semibold soft-shadow-sm cursor-pointer">
+                        💾 บันทึกกติกาโปรโมชั่น
+                    </button>
+                </form>
+
+                <div class="space-y-2 pt-1">
+                    <span class="block text-xs font-bold text-inkWarm">รายการโปรโมชั่นที่เปิดใช้งานอยู่:</span>
+                    <div id="shopPromosListContainer" class="space-y-2 max-h-56 overflow-y-auto"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 12. Print Packing Slips Overlay -->
     <div id="printOverlay" class="hidden fixed inset-0 z-50 bg-creamBg overflow-y-auto">
         <div id="printToolbar" class="sticky top-0 z-10 bg-pinkBar border-b border-pinkDivider px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
@@ -1887,22 +1935,28 @@
                 const optionTags = [];
                 if (q.selectedMaterial) optionTags.push(q.selectedMaterial);
                 if (q.selectedFilm && q.selectedFilm !== 'NONE') optionTags.push(q.selectedFilm);
+                if (q.selectedOption) optionTags.push(q.selectedOption);
                 const displayName = optionTags.length > 0 ? `${q.name} (${optionTags.join(' • ')})` : q.name;
 
                 if (!q.allowSplit) {
-                    itemLines.push(`- ${displayName} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    itemLines.push(`- ${displayName} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`);
                 } else if (q.splitMode === 'CUSTOM_DESIGNS') {
                     const list = Array.isArray(q.customDesigns) ? q.customDesigns : [];
-                    const breakdown = list.map((cnt, i) => `ลายที่ ${i + 1}: ${Number(cnt || 0)} ${q.unit}`).join(', ');
-                    itemLines.push(`- ${displayName} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    const breakdown = list.map((cnt, i) => `ลายที่ ${i + 1}: ${Number(cnt || 0)}`).join(', ');
+                    itemLines.push(`- ${displayName} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`);
                 } else {
-                    itemLines.push(`- ${displayName} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    itemLines.push(`- ${displayName} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`);
                 }
             });
 
             if (itemLines.length === 0) {
                 itemLines.push('- (ยังไม่ได้เลือกรายการสินค้า)');
             }
+
+            const activePromos = getAppliedShopPromos(subtotal);
+            const shipLabel = activePromos.freeShippingPromo
+                ? `🚛 ส่งฟรี! (${activePromos.freeShippingPromo.title})`
+                : `🚛 EMS ${formatMoneyClean(shipping)}฿`;
 
             if (discount > 0) sumParts.push(`-${formatMoneyClean(discount)}`);
             if (shipping > 0) sumParts.push(formatMoneyClean(shipping));
@@ -1913,7 +1967,7 @@
 
 ${itemLines.join('\n')}
 
-( 🚛 EMS ${formatMoneyClean(shipping)}฿ รอบส่ง ${round} ) 
+( ${shipLabel} รอบส่ง ${round} ) 
 ยอดชำระทั้งหมด = ${equationText}
 
 🍀 ช่องทางการชำระเงิน
@@ -2064,112 +2118,170 @@ ${itemLines.join('\n')}
                 expenses: [],
                 expenseCategories: ['กระดาษ & สติกเกอร์', 'ฟิล์มเคลือบ', 'ซอง & แพ็กเกจจิ้ง', 'หมึกพิมพ์ & อุปกรณ์', 'อื่นๆ'],
                 transfers: [],
+                shopPromos: [
+                    { id: 'promo_1', minSpend: 1000, rewardType: 'FREE_SHIPPING', rewardValue: 0, title: 'ซื้อครบ 1,000฿ ส่งฟรี EMS', active: true }
+                ],
                 appPin: ''
             }
         };
 
         function getDefaultSeedData() {
+            const today = getTodayISO();
+            const ymPrefix = `${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getFullYear()).slice(-2)}`;
             return {
-                orders: [],
+                orders: [
+                    {
+                        id: 'ord_seed_1',
+                        orderNo: `${ymPrefix}-01`,
+                        date: today,
+                        round: '15/12',
+                        status: 'IN PROCESS',
+                        customer: 'คุณแพรว (@praew_cute)',
+                        channel: 'X (Twitter)',
+                        tracking: '',
+                        itemsSummary: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม. (PP เงา) 2 ลาย ลายละ 50 ดวง รวม 100 ดวง (150฿)',
+                        subtotal: 150,
+                        discount: 10,
+                        shipping: 35,
+                        total: 175,
+                        note: ''
+                    }
+                ],
                 catalog: [
-                    { id: 'cat_1', name: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม.', category: 'สติกเกอร์', unit: 'ดวง', price: 1.5, minText: 'ขั้นต่ำ 50 ดวง', allowSplit: true, promoStepQty: 100, promoDiscountAmt: 10 },
-                    { id: 'cat_2', name: 'สติกเกอร์ไดคัท 100% ขนาด 4 ซม.', category: 'สติกเกอร์', unit: 'ดวง', price: 2.0, minText: 'ขั้นต่ำ 50 ดวง', allowSplit: true, promoStepQty: 100, promoDiscountAmt: 15 },
-                    { id: 'cat_3', name: 'สติกเกอร์แผ่น A4 ไดคัทตามแบบ', category: 'สติกเกอร์', unit: 'แผ่น', price: 35, minText: 'ขั้นต่ำ 2 แผ่น', allowSplit: false, promoStepQty: 10, promoDiscountAmt: 20 },
-                    { id: 'cat_4', name: 'โปสการ์ดขนาด 4×6 นิ้ว (อาร์ตการ์ด 300 แกรม)', category: 'โปสการ์ด / การ์ด', unit: 'ใบ', price: 12, minText: 'ขั้นต่ำ 10 ใบ', allowSplit: true, promoStepQty: 50, promoDiscountAmt: 30 }
+                    {
+                        id: 'cat_1',
+                        name: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม.',
+                        category: 'สติกเกอร์',
+                        unit: 'ดวง',
+                        price: 1.5,
+                        minText: 'ขั้นต่ำ 50 ดวง',
+                        allowSplit: true,
+                        variants: [
+                            { label: 'PP เงา', price: 1.5 },
+                            { label: 'PP ด้าน', price: 1.5 }
+                        ],
+                        promoStepQty: 100,
+                        promoDiscountAmt: 10
+                    },
+                    {
+                        id: 'cat_2',
+                        name: 'สติกเกอร์ไดคัท 50% ขนาด A4 (วัสดุ PP)',
+                        category: 'สติกเกอร์',
+                        unit: 'แผ่น',
+                        price: 30,
+                        minText: 'ไม่มีขั้นต่ำ',
+                        allowSplit: false,
+                        variants: [
+                            { label: 'PP เงา', price: 30 },
+                            { label: 'PP ด้าน', price: 32 }
+                        ],
+                        promoStepQty: 0,
+                        promoDiscountAmt: 0
+                    },
+                    {
+                        id: 'cat_3',
+                        name: 'สติกเกอร์ไดคัท 50% ขนาด A4 (เคลือบ)',
+                        category: 'สติกเกอร์',
+                        unit: 'แผ่น',
+                        price: 45,
+                        minText: 'ไม่มีขั้นต่ำ',
+                        allowSplit: false,
+                        variants: [
+                            { label: 'ฟิล์มโฮโลแกรม ลายดาว', price: 45 },
+                            { label: 'ฟิล์มกลิตเตอร์ใส', price: 45 },
+                            { label: 'ฟิล์มด้านนุ่ม (Velvet)', price: 42 }
+                        ],
+                        promoStepQty: 0,
+                        promoDiscountAmt: 0
+                    },
+                    {
+                        id: 'cat_4',
+                        name: 'โฟโต้การ์ด 5.5×8.5 ซม. พิมพ์ 2 ด้าน',
+                        category: 'โปสการ์ด / การ์ด',
+                        unit: 'ใบ',
+                        price: 4,
+                        minText: 'ขั้นต่ำ 10 ใบ • แยกลายได้',
+                        allowSplit: true,
+                        variants: [
+                            { label: 'ไม่เคลือบ/เงา', price: 4 },
+                            { label: 'เคลือบ', price: 7 }
+                        ],
+                        promoStepQty: 0,
+                        promoDiscountAmt: 0
+                    }
                 ],
                 catalogCategories: ['สติกเกอร์', 'โปสการ์ด / การ์ด', 'งานพิมพ์อื่นๆ'],
                 papers: [
                     { id: 'pap_1', name: 'สติกเกอร์ PP ขาวเงา (กันน้ำ)', cost: 4.5, stock: 120 },
-                    { id: 'pap_2', name: 'สติกเกอร์ PP ขาวด้าน (กันน้ำ)', cost: 4.8, stock: 80 },
-                    { id: 'pap_3', name: 'กระดาษอาร์ตการ์ด 300 แกรม', cost: 2.5, stock: 150 }
+                    { id: 'pap_2', name: 'สติกเกอร์ PP ขาวด้าน (กันน้ำ)', cost: 4.8, stock: 85 },
+                    { id: 'pap_3', name: 'กระดาษอาร์ตการ์ด 260 แกรม', cost: 2.5, stock: 150 }
                 ],
                 films: [
-                    { id: 'flm_1', name: 'ฟิล์มเคลือบใสเงา', rollSize: '30m', costPerCm: 0.25, stockCm: 2500 },
-                    { id: 'flm_2', name: 'ฟิล์มโฮโลแกรม ลายดาว', rollSize: '28m', costPerCm: 0.45, stockCm: 1800 }
+                    { id: 'flm_1', name: 'ฟิล์มโฮโลแกรม ลายดาว', rollSize: '28m', costPerCm: 0.42, stockCm: 2800 },
+                    { id: 'flm_2', name: 'ฟิล์มกลิตเตอร์ใส', rollSize: '30m', costPerCm: 0.38, stockCm: 3000 },
+                    { id: 'flm_3', name: 'ฟิล์มด้านนุ่ม (Velvet)', rollSize: '30m', costPerCm: 0.35, stockCm: 2500 }
                 ],
                 expenses: [],
                 expenseCategories: ['กระดาษ & สติกเกอร์', 'ฟิล์มเคลือบ', 'ซอง & แพ็กเกจจิ้ง', 'หมึกพิมพ์ & อุปกรณ์', 'อื่นๆ'],
                 transfers: [],
+                shopPromos: [
+                    { id: 'promo_1', minSpend: 1000, rewardType: 'FREE_SHIPPING', rewardValue: 0, title: 'ซื้อครบ 1,000฿ ส่งฟรี EMS', active: true }
+                ],
                 appPin: ''
             };
         }
 
-        function normalizeOrderItem(raw) {
-            if (!raw || typeof raw !== 'object') return null;
-            const subtotal = Number(raw.subtotal || 0);
-            const discount = Number(raw.discount || 0);
-            const shipping = Number(raw.shipping !== undefined ? raw.shipping : 35);
-            const total = raw.total !== undefined ? Number(raw.total) : Math.max(0, subtotal - discount + shipping);
-            return {
-                id: String(raw.id || ('ord_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
-                orderNo: String(raw.orderNo || raw.id || '').trim(),
-                date: String(raw.date || getTodayISO()).split('T')[0],
-                round: String(raw.round || '').trim(),
-                customer: String(raw.customer || '').trim(),
-                channel: String(raw.channel || 'X (Twitter)').trim(),
-                itemsSummary: String(raw.itemsSummary || raw.details || '').trim(),
-                subtotal,
-                discount,
-                shipping,
-                total,
-                status: String(raw.status || 'IN PROCESS').toUpperCase(),
-                tracking: String(raw.tracking || '').trim(),
-                note: String(raw.note || '').trim(),
-                actualCost: raw.actualCost !== undefined ? Number(raw.actualCost) : undefined,
-                costBreakdown: raw.costBreakdown || null
-            };
-        }
-
-        function normalizeAllData(rawData) {
+        function normalizeAllData(raw) {
             const seed = getDefaultSeedData();
-            const d = rawData && typeof rawData === 'object' ? rawData : {};
+            const d = raw && typeof raw === 'object' ? raw : {};
             const localPin = localStorage.getItem(LS_PIN_KEY) || '';
-            // หากในชีตมี appPin ตั้งไว้ ให้ใช้จากชีตเป็นหลักเสมอ เพื่อให้ลิงก์ตรงกันทุกเครื่อง
-            const incomingPin = d.appPin !== undefined ? String(d.appPin || '').trim() : '';
-            const syncedPin = incomingPin || localPin;
+            const syncedPin = d.appPin !== undefined ? String(d.appPin || '') : localPin;
             if (syncedPin) {
                 localStorage.setItem(LS_PIN_KEY, syncedPin);
-            } else if (d.appPin === '') {
-                localStorage.removeItem(LS_PIN_KEY);
             }
             return {
-                orders: Array.isArray(d.orders) ? d.orders.map(normalizeOrderItem).filter(Boolean) : seed.orders,
-                catalog: Array.isArray(d.catalog) && d.catalog.length ? d.catalog : seed.catalog,
+                orders: Array.isArray(d.orders) ? d.orders : seed.orders,
+                catalog: Array.isArray(d.catalog) ? d.catalog : seed.catalog,
                 catalogCategories: Array.isArray(d.catalogCategories) && d.catalogCategories.length ? d.catalogCategories : seed.catalogCategories,
-                papers: Array.isArray(d.papers) && d.papers.length ? d.papers : seed.papers,
-                films: Array.isArray(d.films) && d.films.length ? d.films : seed.films,
+                papers: Array.isArray(d.papers) ? d.papers : seed.papers,
+                films: Array.isArray(d.films) ? d.films : seed.films,
                 expenses: Array.isArray(d.expenses) ? d.expenses : [],
                 expenseCategories: Array.isArray(d.expenseCategories) && d.expenseCategories.length ? d.expenseCategories : seed.expenseCategories,
                 transfers: Array.isArray(d.transfers) ? d.transfers : [],
+                shopPromos: Array.isArray(d.shopPromos) ? d.shopPromos : seed.shopPromos,
                 appPin: syncedPin
             };
-        }
-
-        function getGasUrl() {
-            let saved = (localStorage.getItem(LS_GAS_URL_KEY) || '').trim();
-            if (!saved || saved.includes('AKfycbxZbVJuGCKqSfFT46_i0FGr_kT1x4WDIUp0cQSLd_7F8qItJTJqi7F-SfrDTKkLP5_Y')) {
-                saved = DEFAULT_GAS_URL;
-                localStorage.setItem(LS_GAS_URL_KEY, saved);
-            }
-            return saved;
-        }
-
-        let autoPushTimer = null;
-        function saveToLocalStorage(triggerAutoSync = true) {
-            localStorage.setItem(LS_DATA_KEY, JSON.stringify(state.data));
-            if (triggerAutoSync && getGasUrl() && window.location.protocol !== 'blob:') {
-                clearTimeout(autoPushTimer);
-                autoPushTimer = setTimeout(() => pushToGoogleSheets(true), 1200);
-            }
         }
 
         function loadFromLocalStorage() {
             try {
                 const raw = localStorage.getItem(LS_DATA_KEY);
-                state.data = normalizeAllData(raw ? JSON.parse(raw) : null);
-            } catch (e) {
+                if (raw) {
+                    state.data = normalizeAllData(JSON.parse(raw));
+                } else {
+                    state.data = getDefaultSeedData();
+                    saveToLocalStorage(false);
+                }
+            } catch (_) {
                 state.data = getDefaultSeedData();
             }
+        }
+
+        let autoPushTimer = null;
+        function saveToLocalStorage(triggerCloudPush = false) {
+            try {
+                localStorage.setItem(LS_DATA_KEY, JSON.stringify(state.data));
+            } catch (_) {}
+            if (triggerCloudPush) {
+                clearTimeout(autoPushTimer);
+                autoPushTimer = setTimeout(() => {
+                    pushToGoogleSheets(true);
+                }, 1200);
+            }
+        }
+
+        function getGasUrl() {
+            return localStorage.getItem(LS_GAS_URL_KEY) || DEFAULT_GAS_URL;
         }
 
         async function pushToGoogleSheets(silent = false) {
@@ -2177,114 +2289,56 @@ ${itemLines.join('\n')}
             if (!url) return;
             updateSyncStatusUI('syncing', 'กำลังซิงก์...');
             try {
-                // แนบ appPin ล่าสุดจาก localStorage ไปด้วยเสมอ ป้องกันค่าว่างทับรหัสที่ตั้งไว้
-                const currentPin = state.data.appPin || localStorage.getItem(LS_PIN_KEY) || '';
-                const payload = {
-                    ...state.data,
-                    appPin: currentPin,
-                    orders: state.data.orders.map(o => ({
-                        ...o,
-                        id: o.orderNo || o.id,
-                        details: o.itemsSummary || ''
-                    }))
-                };
                 await fetch(url, {
                     method: 'POST',
                     mode: 'no-cors',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify(payload)
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'saveAll', payload: state.data })
                 });
-                updateSyncStatusUI('connected', 'ซิงก์แล้ว');
-                if (!silent) showToast('ส่งข้อมูลขึ้น Google Sheets สำเร็จแล้วค่ะ ☁️✨', 'success');
-            } catch (err) {
-                updateSyncStatusUI('error', 'ซิงก์พลาด');
-                if (!silent) showToast('ส่งข้อมูลขึ้น Sheets ไม่สำเร็จ กรุณาเช็กอินเทอร์เน็ตนะคะ', 'error');
+                updateSyncStatusUI('connected', 'Sheets');
+                if (!silent) showToast('ส่งข้อมูลขึ้น Google Sheets เรียบร้อยแล้วค่ะ ☁️', 'success');
+            } catch (_) {
+                updateSyncStatusUI('error', 'Sheets');
+                if (!silent) showToast('เชื่อมต่อ Google Sheets ไม่สำเร็จ กรุณาลองใหม่นะคะ', 'error');
             }
-        }
-
-        function pullViaJsonp(url) {
-            return new Promise((resolve, reject) => {
-                const cbName = 'thu19_jsonp_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-                const script = document.createElement('script');
-                const timer = setTimeout(() => {
-                    cleanup();
-                    reject(new Error('JSONP timeout'));
-                }, 12000);
-
-                function cleanup() {
-                    clearTimeout(timer);
-                    delete window[cbName];
-                    if (script.parentNode) script.parentNode.removeChild(script);
-                }
-
-                window[cbName] = (data) => {
-                    cleanup();
-                    resolve(data);
-                };
-                script.onerror = () => {
-                    cleanup();
-                    reject(new Error('JSONP script load error'));
-                };
-                const sep = url.includes('?') ? '&' : '?';
-                script.src = `${url}${sep}callback=${cbName}`;
-                document.body.appendChild(script);
-            });
         }
 
         async function pullFromGoogleSheets(silent = false) {
             const url = getGasUrl();
             if (!url) return;
-            if (silent && window.location.protocol === 'blob:') return;
-            updateSyncStatusUI('syncing', 'กำลังดึงข้อมูล...');
+            updateSyncStatusUI('syncing', 'กำลังดึง...');
             try {
-                let remoteData = null;
-                try {
-                    const res = await fetch(url, { method: 'GET', credentials: 'omit', redirect: 'follow' });
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    remoteData = await res.json();
-                } catch (_) {
-                    remoteData = await pullViaJsonp(url);
-                }
-
-                if (remoteData && typeof remoteData === 'object') {
-                    const payload = remoteData.data && typeof remoteData.data === 'object' ? remoteData.data : remoteData;
+                const res = await fetch(`${url}?action=getAll&t=${Date.now()}`);
+                const json = await res.json();
+                const payload = json?.data || json?.payload || json;
+                if (payload && (Array.isArray(payload.orders) || Array.isArray(payload.catalog))) {
                     state.data = normalizeAllData(payload);
                     saveToLocalStorage(false);
-                    updatePinLockUI();
                     checkInitialPinLock();
                     renderAll();
                 }
-                updateSyncStatusUI('connected', 'ซิงก์แล้ว');
-                if (!silent) showToast('ดึงข้อมูลจาก Google Sheets สำเร็จแล้วค่ะ ☁️✨', 'success');
-            } catch (err) {
-                updateSyncStatusUI('error', 'ดึงข้อมูลพลาด');
-                if (!silent) showToast('ดึงข้อมูลจาก Sheets ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ Web App (Anyone) หรืออินเทอร์เน็ตนะคะ', 'error');
+                updateSyncStatusUI('connected', 'Sheets');
+                if (!silent) showToast('ดึงข้อมูลล่าสุดจาก Google Sheets แล้วค่ะ 🌷', 'success');
+            } catch (_) {
+                updateSyncStatusUI('connected', 'Sheets');
+                if (!silent) showToast('ไม่สามารถดึงข้อมูลจาก Sheets ได้ในขณะนี้', 'error');
             }
         }
 
         function getCustomerStatsMap() {
             const map = new Map();
             state.data.orders.forEach(o => {
-                const rawName = String(o.customer || '').trim();
-                if (!rawName) return;
-                const key = rawName.toLowerCase();
+                const name = String(o.customer || '').trim();
+                if (!name) return;
+                const key = name.toLowerCase();
                 if (!map.has(key)) {
-                    map.set(key, {
-                        name: rawName,
-                        count: 0,
-                        totalSpent: 0,
-                        lastChannel: o.channel || 'X (Twitter)',
-                        lastDate: o.date || ''
-                    });
+                    map.set(key, { name, count: 0, totalSpent: 0, lastChannel: o.channel || 'X (Twitter)', lastDate: o.date || '' });
                 }
                 const entry = map.get(key);
                 entry.count += 1;
                 entry.totalSpent += Number(o.total || 0);
-                if (o.date && o.date >= entry.lastDate) {
-                    entry.lastDate = o.date;
-                    entry.lastChannel = o.channel || entry.lastChannel;
-                    entry.name = rawName;
-                }
+                if (o.channel) entry.lastChannel = o.channel;
+                if (o.date && o.date > entry.lastDate) entry.lastDate = o.date;
             });
             return map;
         }
@@ -2293,223 +2347,22 @@ ${itemLines.join('\n')}
             const inp = document.getElementById('ordCustomer');
             const hint = document.getElementById('ordCustomerRepeatHint');
             if (!inp || !hint) return;
-            const val = inp.value.trim();
+            const val = inp.value.trim().toLowerCase();
             if (!val) {
                 hint.classList.add('hidden');
                 return;
             }
-            const statsMap = getCustomerStatsMap();
-            const found = statsMap.get(val.toLowerCase());
-            if (found) {
-                const editId = document.getElementById('orderEditId')?.value;
-                const prevCount = editId ? Math.max(0, found.count - 1) : found.count;
-                if (prevCount > 0) {
-                    hint.textContent = `💖 ลูกค้าประจำ! เคยสั่งซื้อแล้ว ${prevCount} ครั้ง (ยอดสะสม ฿${formatMoneyClean(found.totalSpent)})`;
-                    hint.classList.remove('hidden');
-                    if (autoFillChannel && found.lastChannel) {
-                        const chSel = document.getElementById('ordChannel');
-                        if (chSel) chSel.value = found.lastChannel;
-                    }
-                    return;
+            const stats = getCustomerStatsMap().get(val);
+            if (stats && stats.count > 0) {
+                hint.textContent = `💖 ลูกค้าประจำ! เคยสั่งแล้ว ${stats.count} ครั้ง (ยอดสะสม ฿${formatMoneyClean(stats.totalSpent)})`;
+                hint.classList.remove('hidden');
+                if (autoFillChannel && stats.lastChannel) {
+                    const chSel = document.getElementById('ordChannel');
+                    if (chSel) chSel.value = stats.lastChannel;
                 }
+            } else {
+                hint.classList.add('hidden');
             }
-            hint.classList.add('hidden');
-        }
-
-        function getFilteredOrders() {
-            return state.data.orders.filter(o => {
-                const parts = String(o.date || '').split('-');
-                const y = parseInt(parts[0], 10);
-                const m = parseInt(parts[1], 10) - 1;
-                if (y !== state.selectedYear || m !== state.selectedMonth) return false;
-                if (state.orderStatusFilter !== 'ALL' && o.status !== state.orderStatusFilter) return false;
-                if (state.orderRoundFilter !== 'ALL' && (o.round || 'ไม่ระบุรอบ') !== state.orderRoundFilter) return false;
-                if (state.orderChannelFilter !== 'ALL' && o.channel !== state.orderChannelFilter) return false;
-                if (state.orderSearch) {
-                    const q = state.orderSearch.toLowerCase();
-                    const hay = `${o.orderNo} ${o.customer} ${o.itemsSummary} ${o.tracking} ${o.round}`.toLowerCase();
-                    if (!hay.includes(q)) return false;
-                }
-                return true;
-            }).sort((a, b) => String(b.orderNo).localeCompare(String(a.orderNo)));
-        }
-
-        function renderOrdersSection() {
-            const monthOrders = state.data.orders.filter(o => {
-                const parts = String(o.date || '').split('-');
-                return parseInt(parts[0], 10) === state.selectedYear && (parseInt(parts[1], 10) - 1) === state.selectedMonth;
-            });
-
-            // Stats
-            const totalRev = monthOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-            const totalShip = monthOrders.reduce((s, o) => s + Number(o.shipping || 0), 0);
-            const pendingCount = monthOrders.filter(o => o.status !== 'SHIPPED').length;
-            const shippedCount = monthOrders.filter(o => o.status === 'SHIPPED').length;
-
-            document.getElementById('statOrderCount').textContent = monthOrders.length;
-            document.getElementById('statTotalRevenue').textContent = '฿' + formatMoneyClean(totalRev);
-            document.getElementById('statShippingHint').textContent = 'ค่าส่ง ฿' + formatMoneyClean(totalShip);
-            document.getElementById('statPendingCount').textContent = pendingCount;
-            document.getElementById('statShippedCount').textContent = shippedCount;
-
-            // Round Filter Dropdown
-            const roundSel = document.getElementById('roundFilterSelect');
-            if (roundSel) {
-                const rounds = [...new Set(monthOrders.map(o => o.round || 'ไม่ระบุรอบ'))];
-                const prev = state.orderRoundFilter;
-                roundSel.innerHTML = `<option value="ALL">🚛 รอบส่ง: ทั้งหมด</option>` +
-                    rounds.map(r => `<option value="${escapeHtml(r)}">🚛 รอบส่ง: ${escapeHtml(r)}</option>`).join('');
-                roundSel.value = rounds.includes(prev) ? prev : 'ALL';
-                state.orderRoundFilter = roundSel.value;
-            }
-
-            const filtered = getFilteredOrders();
-            const customerStatsMap = getCustomerStatsMap();
-            const tbody = document.getElementById('ordersTableBody');
-            const mobileList = document.getElementById('ordersMobileList');
-            const emptyEl = document.getElementById('ordersEmptyState');
-
-            if (filtered.length === 0) {
-                if (tbody) tbody.innerHTML = '';
-                if (mobileList) mobileList.innerHTML = '';
-                emptyEl?.classList.remove('hidden');
-                return;
-            }
-            emptyEl?.classList.add('hidden');
-
-            if (tbody) {
-                tbody.innerHTML = filtered.map(o => {
-                    const checked = state.selectedOrderIdsForPrint.has(o.id) ? 'checked' : '';
-                    const costInfo = getOrderMaterialAndShippingCost(o);
-                    const cStat = customerStatsMap.get(String(o.customer || '').trim().toLowerCase());
-                    const repeatBadge = cStat && cStat.count > 1
-                        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep font-semibold">💖 ลูกค้าประจำ (${cStat.count} ครั้ง)</span>`
-                        : '';
-                    const statusBadge = o.status === 'SHIPPED'
-                        ? 'bg-pastelBlue text-slateBlue'
-                        : o.status === 'PACKING'
-                        ? 'bg-pastelYellow text-amberWarm'
-                        : 'bg-pinkBar text-roseDeep';
-                    return `
-                        <tr class="hover:bg-pinkBar/20 transition">
-                            <td class="py-3 px-3 text-center">
-                                <input type="checkbox" data-print-chk="${escapeHtml(o.id)}" ${checked} class="w-4 h-4 accent-[#D47A96] rounded cursor-pointer">
-                            </td>
-                            <td class="py-3 px-3 align-top">
-                                <div class="flex items-center gap-1.5 flex-wrap">
-                                    <span class="font-display font-bold text-roseDeep">${escapeHtml(o.orderNo)}</span>
-                                    ${o.round ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-matchaSoft text-matchaDeep font-semibold">รอบ ${escapeHtml(o.round)}</span>` : ''}
-                                    ${repeatBadge}
-                                </div>
-                                <div class="font-semibold text-inkWarm mt-0.5">${escapeHtml(o.customer)}</div>
-                                <div class="text-[11px] text-inkMuted">${formatThaiDateShort(o.date)} • ${escapeHtml(o.channel)}</div>
-                            </td>
-                            <td class="py-3 px-3 align-top max-w-xs">
-                                <div class="text-xs text-inkWarm whitespace-pre-line">${escapeHtml(o.itemsSummary)}</div>
-                                ${o.note ? `<div class="text-[11px] text-roseDeep mt-0.5">📝 ${escapeHtml(o.note)}</div>` : ''}
-                            </td>
-                            <td class="py-3 px-3 align-top text-right whitespace-nowrap">
-                                <div class="font-display font-bold text-sm text-matchaDeep">฿${formatMoneyClean(o.total)}</div>
-                                <div class="text-[10px] text-inkMuted">ค่าส่ง ฿${formatMoneyClean(o.shipping)}</div>
-                            </td>
-                            <td class="py-3 px-3 align-top text-center">
-                                <select data-status-order="${escapeHtml(o.id)}" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border border-pinkDivider cursor-pointer ${statusBadge}">
-                                    <option value="IN PROCESS" ${o.status === 'IN PROCESS' ? 'selected' : ''}>🎨 กำลังผลิต</option>
-                                    <option value="PACKING" ${o.status === 'PACKING' ? 'selected' : ''}>📦 รอแพ็ก</option>
-                                    <option value="SHIPPED" ${o.status === 'SHIPPED' ? 'selected' : ''}>🚚 ส่งแล้ว</option>
-                                </select>
-                            </td>
-                            <td class="py-3 px-3 align-top">
-                                <div class="flex items-center gap-1">
-                                    <input type="text" data-tracking-order="${escapeHtml(o.id)}" value="${escapeHtml(o.tracking)}" placeholder="ใส่เลขพัสดุ..."
-                                        class="soft-input text-xs py-1 px-2.5 w-32">
-                                    ${o.tracking ? `<button type="button" data-copy-track="${escapeHtml(o.id)}" title="คัดลอกแจ้งเลขพัสดุ" class="px-2 py-1 rounded-full bg-pastelBlue text-slateBlue text-[11px] font-semibold cursor-pointer">📋</button>` : ''}
-                                </div>
-                            </td>
-                            <td class="py-3 px-3 align-top text-right whitespace-nowrap">
-                                <div class="inline-flex items-center gap-1 flex-wrap justify-end">
-                                    <button type="button" data-copy-receipt="${escapeHtml(o.id)}" title="คัดลอกข้อความรับยอด"
-                                        class="px-2.5 py-1 rounded-full bg-matchaSoft hover:bg-matchaBar text-matchaDeep text-[11px] font-semibold cursor-pointer">
-                                        ✅ รับยอด
-                                    </button>
-                                    <button type="button" data-cost-order="${escapeHtml(o.id)}"
-                                        class="px-2.5 py-1 rounded-full ${costInfo.hasRecorded ? 'bg-matchaSoft text-matchaDeep' : 'bg-pastelYellow text-amberWarm'} text-[11px] font-semibold cursor-pointer">
-                                        ${costInfo.hasRecorded ? `✓ ทุน ฿${formatMoneyClean(costInfo.totalCost)}` : '🧾 ลงทุน'}
-                                    </button>
-                                    <button type="button" data-edit-order="${escapeHtml(o.id)}" title="แก้ไขออเดอร์"
-                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs cursor-pointer">✏️</button>
-                                    <button type="button" data-delete-order="${escapeHtml(o.id)}" title="ลบออเดอร์"
-                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs text-roseDeep cursor-pointer">🗑️</button>
-                                </div>
-                            </td>
-                        </tr>
-                    `;
-                }).join('');
-            }
-
-            if (mobileList) {
-                mobileList.innerHTML = filtered.map(o => {
-                    const checked = state.selectedOrderIdsForPrint.has(o.id) ? 'checked' : '';
-                    const costInfo = getOrderMaterialAndShippingCost(o);
-                    const cStat = customerStatsMap.get(String(o.customer || '').trim().toLowerCase());
-                    const repeatBadge = cStat && cStat.count > 1
-                        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep font-semibold">💖 ประจำ (${cStat.count} ครั้ง)</span>`
-                        : '';
-                    return `
-                        <div class="soft-card rounded-[20px] p-3.5 space-y-2.5">
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="flex items-center gap-2">
-                                    <input type="checkbox" data-print-chk="${escapeHtml(o.id)}" ${checked} class="w-4 h-4 accent-[#D47A96] rounded">
-                                    <div>
-                                        <div class="flex items-center gap-1.5 flex-wrap">
-                                            <span class="font-display font-bold text-sm text-roseDeep">${escapeHtml(o.orderNo)}</span>
-                                            ${o.round ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-matchaSoft text-matchaDeep font-semibold">รอบ ${escapeHtml(o.round)}</span>` : ''}
-                                            ${repeatBadge}
-                                        </div>
-                                        <div class="font-semibold text-xs text-inkWarm">${escapeHtml(o.customer)} • <span class="text-inkMuted">${escapeHtml(o.channel)}</span></div>
-                                    </div>
-                                </div>
-                                <div class="text-right">
-                                    <div class="font-display font-bold text-base text-matchaDeep">฿${formatMoneyClean(o.total)}</div>
-                                    <div class="text-[10px] text-inkMuted">${formatThaiDateShort(o.date)}</div>
-                                </div>
-                            </div>
-
-                            <div class="p-2.5 rounded-2xl bg-white/90 border border-creamDivider text-xs text-inkWarm whitespace-pre-line">
-                                ${escapeHtml(o.itemsSummary)}
-                            </div>
-
-                            <div class="grid grid-cols-2 gap-2">
-                                <select data-status-order="${escapeHtml(o.id)}" class="soft-select text-xs py-1.5">
-                                    <option value="IN PROCESS" ${o.status === 'IN PROCESS' ? 'selected' : ''}>🎨 กำลังผลิต</option>
-                                    <option value="PACKING" ${o.status === 'PACKING' ? 'selected' : ''}>📦 รอแพ็ก</option>
-                                    <option value="SHIPPED" ${o.status === 'SHIPPED' ? 'selected' : ''}>🚚 ส่งแล้ว</option>
-                                </select>
-                                <div class="flex items-center gap-1">
-                                    <input type="text" data-tracking-order="${escapeHtml(o.id)}" value="${escapeHtml(o.tracking)}" placeholder="เลขพัสดุ EMS..." class="soft-input text-xs py-1.5 px-2.5">
-                                    ${o.tracking ? `<button type="button" data-copy-track="${escapeHtml(o.id)}" class="px-2.5 py-1.5 rounded-full bg-pastelBlue text-slateBlue text-xs font-semibold shrink-0">📋</button>` : ''}
-                                </div>
-                            </div>
-
-                            <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-creamDivider flex-wrap">
-                                <button type="button" data-copy-receipt="${escapeHtml(o.id)}"
-                                    class="px-3 py-1.5 rounded-full bg-matchaSoft text-matchaDeep text-xs font-semibold">
-                                    ✅ รับยอด
-                                </button>
-                                <button type="button" data-cost-order="${escapeHtml(o.id)}"
-                                    class="px-3 py-1.5 rounded-full ${costInfo.hasRecorded ? 'bg-matchaSoft text-matchaDeep' : 'bg-pastelYellow text-amberWarm'} text-xs font-semibold">
-                                    ${costInfo.hasRecorded ? `✓ ทุน ฿${formatMoneyClean(costInfo.totalCost)}` : '🧾 บันทึกทุน'}
-                                </button>
-                                <div class="flex items-center gap-1">
-                                    <button type="button" data-edit-order="${escapeHtml(o.id)}" class="px-2.5 py-1.5 rounded-full bg-white border border-pinkDivider text-xs">✏️</button>
-                                    <button type="button" data-delete-order="${escapeHtml(o.id)}" class="px-2.5 py-1.5 rounded-full bg-white border border-pinkDivider text-xs text-roseDeep">🗑️</button>
-                                </div>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
-            }
-            updateSelectedPrintBadge();
         }
 
         function updateSelectedPrintBadge() {
@@ -2524,202 +2377,388 @@ ${itemLines.join('\n')}
             }
         }
 
-        function renderCatalogSection() {
-            const pillsEl = document.getElementById('catalogCategoryPills');
-            const gridEl = document.getElementById('catalogItemsContainer');
-            const cats = ['ALL', ...state.data.catalogCategories];
-
-            if (pillsEl) {
-                pillsEl.innerHTML = cats.map(c => {
-                    const active = state.catalogCategoryFilter === c;
-                    return `<button type="button" data-cat-filter="${escapeHtml(c)}"
-                        class="px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${active ? 'bg-roseBtn text-white' : 'bg-white border border-pinkDivider text-inkWarm hover:bg-pinkBar/60'}">
-                        ${c === 'ALL' ? 'ทั้งหมด' : escapeHtml(c)}
-                    </button>`;
-                }).join('');
-            }
-
-            let items = state.data.catalog.filter(item => {
-                if (state.catalogCategoryFilter !== 'ALL' && item.category !== state.catalogCategoryFilter) return false;
-                if (state.catalogSearch && !item.name.toLowerCase().includes(state.catalogSearch.toLowerCase())) return false;
+        function getFilteredOrders() {
+            const q = state.orderSearch.trim().toLowerCase();
+            return state.data.orders.filter(o => {
+                const p = String(o.date || '').split('-');
+                const y = parseInt(p[0], 10);
+                const m = parseInt(p[1], 10) - 1;
+                if (y !== state.selectedYear || m !== state.selectedMonth) return false;
+                if (state.orderStatusFilter !== 'ALL' && o.status !== state.orderStatusFilter) return false;
+                if (state.orderRoundFilter !== 'ALL' && String(o.round || '') !== state.orderRoundFilter) return false;
+                if (state.orderChannelFilter !== 'ALL' && String(o.channel || '') !== state.orderChannelFilter) return false;
+                if (q) {
+                    const hay = `${o.orderNo} ${o.customer} ${o.itemsSummary} ${o.tracking || ''} ${o.round || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
                 return true;
             });
+        }
 
-            if (state.catalogSort === 'NAME_ASC') items.sort((a, b) => a.name.localeCompare(b.name, 'th'));
-            else if (state.catalogSort === 'PRICE_ASC') items.sort((a, b) => Number(a.price) - Number(b.price));
-            else if (state.catalogSort === 'PRICE_DESC') items.sort((a, b) => Number(b.price) - Number(a.price));
+        function renderOrdersSection() {
+            const monthOrders = state.data.orders.filter(o => {
+                const p = String(o.date || '').split('-');
+                return parseInt(p[0], 10) === state.selectedYear && (parseInt(p[1], 10) - 1) === state.selectedMonth;
+            });
 
-            if (gridEl) {
-                gridEl.innerHTML = items.map(item => {
-                    const variants = getCatalogItemVariants(item);
-                    const hasVariants = variants.length > 0;
-                    const activePrice = hasVariants ? Number(variants[0].price) : Number(item.price);
-                    const priceSummary = hasVariants
-                        ? variants.map(v => `${v.label} ฿${formatMoneyClean(v.price)}`).join(' • ')
-                        : '';
+            // Stats Strip
+            const totalRev = monthOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+            const totalShip = monthOrders.reduce((s, o) => s + Number(o.shipping || 0), 0);
+            const pendingCnt = monthOrders.filter(o => o.status !== 'SHIPPED').length;
+            const shippedCnt = monthOrders.filter(o => o.status === 'SHIPPED').length;
 
+            document.getElementById('statOrderCount').textContent = monthOrders.length;
+            document.getElementById('statTotalRevenue').textContent = '฿' + formatMoneyClean(totalRev);
+            document.getElementById('statShippingHint').textContent = `ค่าส่ง ฿${formatMoneyClean(totalShip)}`;
+            document.getElementById('statPendingCount').textContent = pendingCnt;
+            document.getElementById('statShippedCount').textContent = shippedCnt;
+
+            // Round Filter Dropdown
+            const roundSel = document.getElementById('roundFilterSelect');
+            if (roundSel) {
+                const rounds = [...new Set(monthOrders.map(o => String(o.round || '').trim()).filter(Boolean))];
+                const curVal = state.orderRoundFilter;
+                roundSel.innerHTML = `<option value="ALL">🚛 รอบส่ง: ทั้งหมด</option>` +
+                    rounds.map(r => `<option value="${escapeHtml(r)}" ${r === curVal ? 'selected' : ''}>🚛 รอบส่ง ${escapeHtml(r)}</option>`).join('');
+            }
+
+            const filtered = getFilteredOrders();
+            const tbody = document.getElementById('ordersTableBody');
+            const mobileList = document.getElementById('ordersMobileList');
+            const emptyState = document.getElementById('ordersEmptyState');
+            const custStats = getCustomerStatsMap();
+
+            updateSelectedPrintBadge();
+
+            if (filtered.length === 0) {
+                if (tbody) tbody.innerHTML = '';
+                if (mobileList) mobileList.innerHTML = '';
+                emptyState?.classList.remove('hidden');
+                return;
+            }
+            emptyState?.classList.add('hidden');
+
+            if (tbody) {
+                tbody.innerHTML = filtered.map(o => {
+                    const checked = state.selectedOrderIdsForPrint.has(o.id) ? 'checked' : '';
+                    const c = getOrderMaterialAndShippingCost(o);
+                    const cStat = custStats.get(String(o.customer || '').trim().toLowerCase());
+                    const isRepeat = cStat && cStat.count > 1;
                     return `
-                    <div data-cat-card="${escapeHtml(item.id)}" class="soft-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2.5">
-                        <div>
-                            <div class="flex items-start justify-between gap-2">
+                        <tr class="hover:bg-pinkBar/20 transition align-top">
+                            <td class="py-3 px-3 text-center">
+                                <input type="checkbox" data-print-chk="${escapeHtml(o.id)}" ${checked}
+                                    class="w-4 h-4 accent-[#D47A96] rounded cursor-pointer mt-0.5">
+                            </td>
+                            <td class="py-3 px-3">
                                 <div class="flex items-center gap-1.5 flex-wrap">
-                                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep">${escapeHtml(item.category)}</span>
-                                    ${priceSummary ? `<span class="text-[10px] text-inkMuted">${escapeHtml(priceSummary)} / ${escapeHtml(item.unit)}</span>` : ''}
+                                    <span class="font-display font-bold text-roseDeep">${escapeHtml(o.orderNo)}</span>
+                                    ${o.round ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep">รอบ ${escapeHtml(o.round)}</span>` : ''}
+                                    ${isRepeat ? `<span class="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-pastelYellow text-amberWarm">💖 สั่งซ้ำ (${cStat.count})</span>` : ''}
                                 </div>
-                                <div class="flex items-center gap-1 shrink-0">
-                                    <button type="button" data-edit-cat="${escapeHtml(item.id)}" class="text-xs px-1.5 py-0.5 rounded-full bg-white border border-pinkDivider cursor-pointer">✏️</button>
-                                    <button type="button" data-del-cat="${escapeHtml(item.id)}" class="text-xs px-1.5 py-0.5 rounded-full bg-white border border-pinkDivider text-roseDeep cursor-pointer">🗑️</button>
-                                </div>
-                            </div>
-                            <h4 class="font-display font-bold text-sm text-inkWarm mt-1.5">${escapeHtml(item.name)}</h4>
-                            <div class="text-[11px] text-roseDeep font-medium mt-0.5">
-                                ${item.minText ? `${escapeHtml(item.minText)} • ` : ''}${item.allowSplit !== false ? 'แยกลายได้' : 'กรอกจำนวนรวม'}
-                            </div>
-                            ${item.promoStepQty > 0 ? `<p class="text-[10px] text-matchaDark font-semibold mt-0.5">🎁 ทุกๆ ${item.promoStepQty} ${escapeHtml(item.unit)} ลด ${item.promoDiscountAmt}฿</p>` : ''}
-                        </div>
-
-                        <div class="space-y-2 pt-2 border-t border-creamDivider">
-                            ${hasVariants ? `
-                                <div>
-                                    <span class="block text-[10px] font-semibold text-inkMuted mb-1">เลือกประเภท / ผิวสัมผัส / งานเคลือบ</span>
-                                    <select class="card-variant-sel soft-select text-xs py-1.5">
-                                        ${variants.map((v, vIdx) => `
-                                            <option value="${vIdx}" data-v-label="${escapeHtml(v.label)}" data-v-price="${v.price}">
-                                                ${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)} / ${escapeHtml(item.unit)}
-                                            </option>
-                                        `).join('')}
-                                    </select>
-                                </div>
-                            ` : ''}
-
-                            <div class="flex items-center justify-between gap-2 pt-0.5">
-                                <div class="flex items-baseline gap-1">
-                                    <span class="card-live-price font-display font-bold text-base text-matchaDeep">฿${formatMoneyClean(activePrice)}</span>
-                                    <span class="text-xs text-inkMuted">/ ${escapeHtml(item.unit)}</span>
-                                </div>
-                                <button type="button" data-quick-add-cat="${escapeHtml(item.id)}"
-                                    class="py-1.5 px-3.5 rounded-full bg-roseBtn hover:bg-roseBtnHover text-white text-xs font-semibold soft-shadow-sm transition cursor-pointer shrink-0">
-                                    + ลงเครื่องคิดราคา
+                                <div class="font-semibold text-inkWarm mt-0.5">${escapeHtml(o.customer)}</div>
+                                <div class="text-[11px] text-inkMuted">${formatThaiDateShort(o.date)} • ${escapeHtml(o.channel)}</div>
+                            </td>
+                            <td class="py-3 px-3 max-w-xs">
+                                <div class="text-xs text-inkWarm whitespace-pre-line leading-relaxed">${escapeHtml(o.itemsSummary)}</div>
+                                ${o.note ? `<div class="text-[11px] text-roseDeep mt-1">* ${escapeHtml(o.note)}</div>` : ''}
+                            </td>
+                            <td class="py-3 px-3 text-right whitespace-nowrap">
+                                <div class="font-display font-bold text-sm text-matchaDeep">฿${formatMoneyClean(o.total)}</div>
+                                <div class="text-[10px] text-inkMuted">ค่าส่ง ฿${formatMoneyClean(o.shipping)}</div>
+                                <button type="button" data-cost-order="${escapeHtml(o.id)}"
+                                    class="mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer ${c.hasRecorded ? 'bg-matchaSoft text-matchaDeep' : 'bg-pastelYellow text-amberWarm'}">
+                                    ${c.hasRecorded ? `✓ ทุน ฿${formatMoneyClean(c.totalCost)}` : '+ บันทึกทุน'}
                                 </button>
-                            </div>
-                        </div>
-                    </div>
+                            </td>
+                            <td class="py-3 px-3 text-center">
+                                <select data-status-order="${escapeHtml(o.id)}" class="soft-select text-[11px] py-1 px-2.5 w-auto font-semibold">
+                                    <option value="IN PROCESS" ${o.status === 'IN PROCESS' ? 'selected' : ''}>🎨 IN PROCESS</option>
+                                    <option value="PACKING" ${o.status === 'PACKING' ? 'selected' : ''}>📦 PACKING</option>
+                                    <option value="SHIPPED" ${o.status === 'SHIPPED' ? 'selected' : ''}>🚚 SHIPPED</option>
+                                </select>
+                            </td>
+                            <td class="py-3 px-3">
+                                <div class="flex items-center gap-1">
+                                    <input type="text" data-tracking-order="${escapeHtml(o.id)}" value="${escapeHtml(o.tracking || '')}" placeholder="เลขพัสดุ..."
+                                        class="soft-input text-[11px] py-1 px-2.5 w-32">
+                                    ${o.tracking ? `<button type="button" data-copy-track="${escapeHtml(o.id)}" title="คัดลอกแจ้งเลขพัสดุ" class="px-2 py-1 rounded-full bg-pastelBlue text-slateBlue text-[10px] font-semibold cursor-pointer">📋</button>` : ''}
+                                </div>
+                            </td>
+                            <td class="py-3 px-3 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1">
+                                    <button type="button" data-copy-receipt="${escapeHtml(o.id)}" title="คัดลอกข้อความรับยอด"
+                                        class="px-2 py-1 rounded-full bg-matchaSoft text-matchaDeep text-[11px] font-semibold cursor-pointer">✅ รับยอด</button>
+                                    <button type="button" data-edit-order="${escapeHtml(o.id)}" title="แก้ออเดอร์"
+                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs cursor-pointer">✏️</button>
+                                    <button type="button" data-delete-order="${escapeHtml(o.id)}" title="ลบออเดอร์"
+                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs text-roseDeep cursor-pointer">🗑️</button>
+                                </div>
+                            </td>
+                        </tr>
                     `;
                 }).join('');
             }
+
+            if (mobileList) {
+                mobileList.innerHTML = filtered.map(o => {
+                    const checked = state.selectedOrderIdsForPrint.has(o.id) ? 'checked' : '';
+                    const c = getOrderMaterialAndShippingCost(o);
+                    return `
+                        <div class="soft-card rounded-[20px] p-3.5 space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-start gap-2">
+                                    <input type="checkbox" data-print-chk="${escapeHtml(o.id)}" ${checked} class="w-4 h-4 accent-[#D47A96] rounded mt-1">
+                                    <div>
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-display font-bold text-sm text-roseDeep">${escapeHtml(o.orderNo)}</span>
+                                            ${o.round ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep">รอบ ${escapeHtml(o.round)}</span>` : ''}
+                                        </div>
+                                        <div class="font-bold text-xs text-inkWarm mt-0.5">${escapeHtml(o.customer)} • <span class="font-normal text-inkMuted">${escapeHtml(o.channel)}</span></div>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="font-display font-bold text-base text-matchaDeep">฿${formatMoneyClean(o.total)}</div>
+                                    <button type="button" data-cost-order="${escapeHtml(o.id)}"
+                                        class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${c.hasRecorded ? 'bg-matchaSoft text-matchaDeep' : 'bg-pastelYellow text-amberWarm'}">
+                                        ${c.hasRecorded ? `✓ ทุน ฿${formatMoneyClean(c.totalCost)}` : '+ บันทึกทุน'}
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="p-2.5 rounded-2xl bg-white border border-pinkDivider text-xs text-inkWarm whitespace-pre-line leading-relaxed">${escapeHtml(o.itemsSummary)}</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <select data-status-order="${escapeHtml(o.id)}" class="soft-select text-xs py-1">
+                                    <option value="IN PROCESS" ${o.status === 'IN PROCESS' ? 'selected' : ''}>🎨 IN PROCESS</option>
+                                    <option value="PACKING" ${o.status === 'PACKING' ? 'selected' : ''}>📦 PACKING</option>
+                                    <option value="SHIPPED" ${o.status === 'SHIPPED' ? 'selected' : ''}>🚚 SHIPPED</option>
+                                </select>
+                                <input type="text" data-tracking-order="${escapeHtml(o.id)}" value="${escapeHtml(o.tracking || '')}" placeholder="เลขพัสดุ EMS..." class="soft-input text-xs py-1">
+                            </div>
+                            <div class="flex items-center justify-between pt-1 border-t border-creamDivider">
+                                <button type="button" data-copy-receipt="${escapeHtml(o.id)}" class="px-3 py-1 rounded-full bg-matchaSoft text-matchaDeep text-[11px] font-semibold">✅ คัดลอกรับยอด</button>
+                                <div class="flex items-center gap-1.5">
+                                    ${o.tracking ? `<button type="button" data-copy-track="${escapeHtml(o.id)}" class="px-2.5 py-1 rounded-full bg-pastelBlue text-slateBlue text-[11px] font-semibold">📋 แจ้งเลขพัสดุ</button>` : ''}
+                                    <button type="button" data-edit-order="${escapeHtml(o.id)}" class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs">✏️</button>
+                                    <button type="button" data-delete-order="${escapeHtml(o.id)}" class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs text-roseDeep">🗑️</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function renderCatalogSection() {
+            const pillsContainer = document.getElementById('catalogCategoryPills');
+            if (pillsContainer) {
+                const cats = ['ALL', ...state.data.catalogCategories];
+                pillsContainer.innerHTML = cats.map(c => {
+                    const active = state.catalogCategoryFilter === c;
+                    return `
+                        <button type="button" data-cat-filter="${escapeHtml(c)}"
+                            class="px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition cursor-pointer ${active ? 'bg-roseBtn text-white soft-shadow-sm' : 'bg-white border border-pinkDivider text-inkWarm hover:bg-pinkBar/60'}">
+                            ${c === 'ALL' ? '✨ ทั้งหมด' : escapeHtml(c)}
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            const ddEl = document.getElementById('quoteCatalogDropdown');
+            if (ddEl) {
+                ddEl.innerHTML = state.data.catalog.map(c => {
+                    const vars = getCatalogItemVariants(c);
+                    const priceTxt = vars.length > 0
+                        ? vars.map(v => `${v.label} ${formatMoneyClean(v.price)}฿`).join(' / ')
+                        : `${formatMoneyClean(c.price)}฿/${c.unit}`;
+                    return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${priceTxt})</option>`;
+                }).join('');
+            }
+
+            const container = document.getElementById('catalogItemsContainer');
+            if (!container) return;
+
+            const q = state.catalogSearch.trim().toLowerCase();
+            let items = [...state.data.catalog];
+            if (state.catalogCategoryFilter !== 'ALL') {
+                items = items.filter(i => i.category === state.catalogCategoryFilter);
+            }
+            if (q) {
+                items = items.filter(i => i.name.toLowerCase().includes(q) || String(i.category || '').toLowerCase().includes(q));
+            }
+            if (state.catalogSort === 'NAME_ASC') {
+                items.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+            } else if (state.catalogSort === 'PRICE_ASC') {
+                items.sort((a, b) => Number(a.price) - Number(b.price));
+            } else if (state.catalogSort === 'PRICE_DESC') {
+                items.sort((a, b) => Number(b.price) - Number(a.price));
+            }
+
+            const showReorder = state.catalogSort === 'CUSTOM' && state.catalogCategoryFilter === 'ALL' && !q;
+
+            container.innerHTML = items.map((item, idx) => {
+                const variants = getCatalogItemVariants(item);
+                const variantBadgeText = variants.length > 0
+                    ? variants.map(v => `${v.label} ฿${formatMoneyClean(v.price)}`).join(' · ') + ` / ${escapeHtml(item.unit)}`
+                    : '';
+                const firstPrice = variants.length > 0 ? variants[0].price : item.price;
+
+                return `
+                    <div data-cat-card="${escapeHtml(item.id)}" class="soft-card rounded-[20px] p-4 flex flex-col justify-between gap-3">
+                        <div class="space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="px-2.5 py-0.5 rounded-full bg-pinkBar text-roseDeep text-[10px] font-semibold">${escapeHtml(item.category)}</span>
+                                    ${variantBadgeText ? `<span class="text-[10px] text-inkMuted font-medium">${variantBadgeText}</span>` : ''}
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    ${showReorder ? `
+                                        <button type="button" data-move-cat="-1" data-move-cat-id="${escapeHtml(item.id)}" ${idx === 0 ? 'disabled' : ''}
+                                            title="เลื่อนขึ้น" class="w-6 h-6 rounded-full bg-white border border-pinkDivider text-[10px] cursor-pointer disabled:opacity-35">⬆️</button>
+                                        <button type="button" data-move-cat="1" data-move-cat-id="${escapeHtml(item.id)}" ${idx === items.length - 1 ? 'disabled' : ''}
+                                            title="เลื่อนลง" class="w-6 h-6 rounded-full bg-white border border-pinkDivider text-[10px] cursor-pointer disabled:opacity-35">⬇️</button>
+                                    ` : ''}
+                                    <button type="button" data-edit-cat="${escapeHtml(item.id)}" title="แก้ไข"
+                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs cursor-pointer">✏️</button>
+                                    <button type="button" data-del-cat="${escapeHtml(item.id)}" title="ลบ"
+                                        class="w-7 h-7 rounded-full bg-white border border-pinkDivider text-xs text-roseDeep cursor-pointer">🗑️</button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <h4 class="font-display font-bold text-sm sm:text-base text-inkWarm leading-snug">${escapeHtml(item.name)}</h4>
+                                ${item.minText ? `<p class="text-[11px] font-medium text-roseDeep mt-0.5">${escapeHtml(item.minText)}</p>` : ''}
+                            </div>
+
+                            ${variants.length > 0 ? `
+                                <div class="pt-0.5">
+                                    <label class="block text-[10px] font-semibold text-inkMuted mb-1">เลือกประเภท / ผิวสัมผัส / งานเคลือบ</label>
+                                    <select class="card-variant-sel soft-select text-xs py-1.5">
+                                        ${variants.map((v, vIdx) => `<option value="${vIdx}" data-v-price="${v.price}">${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)} / ${escapeHtml(item.unit)}</option>`).join('')}
+                                    </select>
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <div class="flex items-center justify-between pt-2 border-t border-creamDivider">
+                            <div>
+                                <span class="card-live-price font-display font-bold text-lg text-matchaDeep">฿${formatMoneyClean(firstPrice)}</span>
+                                <span class="text-xs text-inkMuted">/ ${escapeHtml(item.unit)}</span>
+                            </div>
+                            <button type="button" data-quick-add-cat="${escapeHtml(item.id)}"
+                                class="px-3.5 py-1.5 rounded-full bg-roseBtn hover:bg-roseBtnHover text-white text-xs font-semibold soft-shadow-sm transition cursor-pointer">
+                                + ลงเครื่องคิดราคา
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
             renderQuickQuoteSection();
         }
 
         function renderQuickQuoteSection() {
             const listEl = document.getElementById('quickQuoteList');
-            const ddEl = document.getElementById('quoteCatalogDropdown');
-            syncQuoteNextOrderNo(false);
+            if (!listEl) return;
 
-            if (ddEl) {
-                const prevVal = ddEl.value;
-                ddEl.innerHTML = state.data.catalog.map(c =>
-                    `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${formatMoneyClean(c.price)}฿/${escapeHtml(c.unit)})</option>`
-                ).join('');
-                if (prevVal && state.data.catalog.some(c => c.id === prevVal)) {
-                    ddEl.value = prevVal;
-                }
+            if (state.quickQuoteItems.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-5 text-xs text-inkMuted bg-white/70 rounded-2xl border border-dashed border-pinkDivider">กด "+ ลงเครื่องคิดราคา" จากสินค้าด้านซ้ายได้เลยค่ะ 🌷</div>`;
+                updateQuickQuoteTotalsOnly(false);
+                return;
             }
 
-            if (listEl) {
-                if (state.quickQuoteItems.length === 0) {
-                    listEl.innerHTML = `<div class="text-center py-6 text-xs text-inkMuted bg-white/60 rounded-2xl border border-dashed border-pinkDivider">เลือกสินค้าจากดรอปดาวน์ด้านบนหรือกดจากแคตตาล็อกได้เลยค่ะ</div>`;
-                } else {
-                    listEl.innerHTML = state.quickQuoteItems.map((q, idx) => {
-                        if (!q.splitMode) q.splitMode = 'EQUAL';
-                        if (!Array.isArray(q.customDesigns)) q.customDesigns = [50, 50];
+            listEl.innerHTML = state.quickQuoteItems.map((q, idx) => {
+                const variants = Array.isArray(q.variants) ? q.variants : [];
+                return `
+                    <div class="p-3 rounded-2xl bg-white border border-pinkDivider space-y-2 text-xs">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="font-bold text-inkWarm leading-snug">${escapeHtml(q.name)}</div>
+                            <button type="button" data-remove-quote="${idx}" class="text-roseDeep font-bold px-1 cursor-pointer">✕</button>
+                        </div>
 
-                        const units = !q.allowSplit
-                            ? Number(q.qty || 0)
-                            : q.splitMode === 'CUSTOM_DESIGNS'
-                            ? q.customDesigns.reduce((s, v) => s + Number(v || 0), 0)
-                            : Number(q.designs || 0) * Number(q.perDesign || 0);
-                        const sub = units * Number(q.price || 0);
+                        ${variants.length > 0 ? `
+                            <div>
+                                <select data-q-variant-sel="${idx}" class="soft-select text-[11px] py-1">
+                                    ${variants.map((v, vIdx) => `<option value="${vIdx}" ${v.label === q.selectedOption ? 'selected' : ''}>${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)}/${escapeHtml(q.unit)}</option>`).join('')}
+                                </select>
+                            </div>
+                        ` : ''}
 
-                        return `
-                            <div data-q-card="${idx}" class="p-3 rounded-2xl bg-white border border-pinkDivider space-y-2 text-xs">
-                                <div class="flex items-start justify-between gap-2">
-                                    <div>
-                                        <span class="font-bold text-inkWarm">${escapeHtml(q.name)}</span>
-                                        ${q.selectedOption ? `
-                                            <div class="mt-1">
-                                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep font-semibold">${escapeHtml(q.selectedOption)} — ฿${formatMoneyClean(q.price)}/${escapeHtml(q.unit)}</span>
-                                            </div>
-                                        ` : ''}
-                                    </div>
-                                    <button type="button" data-remove-quote="${idx}" class="text-roseDeep font-bold cursor-pointer">✕</button>
+                        ${!q.allowSplit ? `
+                            <div class="flex items-center gap-2">
+                                <span class="text-[11px] text-inkMuted">จำนวน (${escapeHtml(q.unit)}):</span>
+                                <input type="number" min="1" value="${q.qty}" data-q-idx="${idx}" data-q-field="qty" class="soft-input text-xs text-center font-semibold py-1 w-24">
+                            </div>
+                        ` : `
+                            <div class="space-y-1.5">
+                                <div class="flex items-center gap-1">
+                                    <button type="button" data-q-mode="EQUAL" data-q-idx="${idx}"
+                                        class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer ${q.splitMode !== 'CUSTOM_DESIGNS' ? 'bg-roseBtn text-white' : 'bg-pinkBar text-roseDeep'}">
+                                        หลายลายจำนวนเท่ากัน
+                                    </button>
+                                    <button type="button" data-q-mode="CUSTOM_DESIGNS" data-q-idx="${idx}"
+                                        class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer ${q.splitMode === 'CUSTOM_DESIGNS' ? 'bg-roseBtn text-white' : 'bg-pinkBar text-roseDeep'}">
+                                        คละจำนวนแต่ละลาย
+                                    </button>
                                 </div>
-                                ${Array.isArray(q.variants) && q.variants.length > 0 ? `
-                                    <div class="pt-0.5">
-                                        <select data-q-variant-sel="${idx}" class="soft-select text-[11px] py-1">
-                                            ${q.variants.map((v, vIdx) => `
-                                                <option value="${vIdx}" ${q.selectedOption === v.label ? 'selected' : ''}>
-                                                    ${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)} / ${escapeHtml(q.unit)}
-                                                </option>
-                                            `).join('')}
-                                        </select>
-                                    </div>
-                                ` : ''}
-                                ${q.allowSplit ? `
-                                    <div class="flex items-center gap-1.5 bg-pinkBar/40 p-1 rounded-full">
-                                        <button type="button" data-q-mode="EQUAL" data-q-idx="${idx}"
-                                            class="flex-1 py-1 px-2 rounded-full text-[11px] font-semibold transition cursor-pointer ${q.splitMode === 'EQUAL' ? 'bg-roseBtn text-white shadow-2xs' : 'text-roseDeep hover:bg-white/60'}">
-                                            ทุกลายเท่ากัน
-                                        </button>
-                                        <button type="button" data-q-mode="CUSTOM_DESIGNS" data-q-idx="${idx}"
-                                            class="flex-1 py-1 px-2 rounded-full text-[11px] font-semibold transition cursor-pointer ${q.splitMode === 'CUSTOM_DESIGNS' ? 'bg-roseBtn text-white shadow-2xs' : 'text-roseDeep hover:bg-white/60'}">
-                                            คละจำนวนแต่ละลาย
-                                        </button>
-                                    </div>
-                                    ${q.splitMode === 'EQUAL' ? `
-                                        <div class="grid grid-cols-2 gap-2">
-                                            <div>
-                                                <label class="block text-[10px] text-inkMuted mb-0.5">จำนวนลาย</label>
-                                                <input type="number" min="1" data-q-field="designs" data-q-idx="${idx}" value="${q.designs}" class="soft-input text-xs text-center py-1">
+                                ${q.splitMode === 'CUSTOM_DESIGNS' ? `
+                                    <div class="space-y-1">
+                                        ${(q.customDesigns || [50, 50]).map((cnt, dIdx) => `
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="text-[10px] text-inkMuted w-12">ลายที่ ${dIdx + 1}:</span>
+                                                <input type="number" min="1" value="${cnt}" data-q-idx="${idx}" data-q-custom-idx="${dIdx}" class="soft-input text-xs text-center py-0.5 w-20">
+                                                <span class="text-[10px] text-inkMuted">${escapeHtml(q.unit)}</span>
+                                                ${(q.customDesigns || []).length > 1 ? `<button type="button" data-q-idx="${idx}" data-q-del-design="${dIdx}" class="text-roseDeep text-[10px] px-1 cursor-pointer">✕</button>` : ''}
                                             </div>
-                                            <div>
-                                                <label class="block text-[10px] text-inkMuted mb-0.5">ลายละ (${escapeHtml(q.unit)})</label>
-                                                <input type="number" min="1" data-q-field="perDesign" data-q-idx="${idx}" value="${q.perDesign}" class="soft-input text-xs text-center py-1">
-                                            </div>
-                                        </div>
-                                    ` : `
-                                        <div class="space-y-1.5">
-                                            ${q.customDesigns.map((cnt, dIdx) => `
-                                                <div class="flex items-center gap-2">
-                                                    <span class="text-[11px] font-semibold text-roseDeep w-14 shrink-0">ลายที่ ${dIdx + 1}</span>
-                                                    <input type="number" min="0" data-q-custom-idx="${dIdx}" data-q-idx="${idx}" value="${cnt}"
-                                                        placeholder="จำนวน (${escapeHtml(q.unit)})" class="soft-input text-xs text-center py-1">
-                                                    <span class="text-[10px] text-inkMuted shrink-0">${escapeHtml(q.unit)}</span>
-                                                    ${q.customDesigns.length > 1 ? `<button type="button" data-q-del-design="${dIdx}" data-q-idx="${idx}" class="text-roseDeep text-xs px-1 cursor-pointer">✕</button>` : ''}
-                                                </div>
-                                            `).join('')}
-                                            <button type="button" data-q-add-design="${idx}"
-                                                class="w-full py-1 rounded-full bg-pinkBar/50 hover:bg-pinkBar text-roseDeep text-[11px] font-semibold transition cursor-pointer">
-                                                + เพิ่มลายที่ ${q.customDesigns.length + 1}
-                                            </button>
-                                        </div>
-                                    `}
+                                        `).join('')}
+                                        <button type="button" data-q-add-design="${idx}" class="text-[10px] font-semibold text-roseDeep cursor-pointer">+ เพิ่มลาย</button>
+                                    </div>
                                 ` : `
-                                    <div class="flex items-center gap-2">
-                                        <label class="text-[11px] text-inkMuted">จำนวน (${escapeHtml(q.unit)}):</label>
-                                        <input type="number" min="1" data-q-field="qty" data-q-idx="${idx}" value="${q.qty}" class="soft-input text-xs text-center py-1 w-24">
+                                    <div class="grid grid-cols-2 gap-1.5">
+                                        <div>
+                                            <span class="block text-[10px] text-inkMuted">จำนวนลาย</span>
+                                            <input type="number" min="1" value="${q.designs}" data-q-idx="${idx}" data-q-field="designs" class="soft-input text-xs text-center py-1">
+                                        </div>
+                                        <div>
+                                            <span class="block text-[10px] text-inkMuted">ลายละ (${escapeHtml(q.unit)})</span>
+                                            <input type="number" min="1" value="${q.perDesign}" data-q-idx="${idx}" data-q-field="perDesign" class="soft-input text-xs text-center py-1">
+                                        </div>
                                     </div>
                                 `}
-                                <div class="flex justify-between text-[11px] text-inkMuted pt-1 border-t border-creamDivider">
-                                    <span data-q-units-label="${idx}">รวม ${units} ${escapeHtml(q.unit)} × ${formatMoneyClean(q.price)}฿</span>
-                                    <span data-q-sub-label="${idx}" class="font-bold text-matchaDeep">฿${formatMoneyClean(sub)}</span>
-                                </div>
                             </div>
-                        `;
-                    }).join('');
-                }
-            }
+                        `}
+
+                        <div class="flex items-center justify-between pt-1 border-t border-creamDivider text-[11px]">
+                            <span data-q-units-label="${idx}" class="text-inkMuted"></span>
+                            <span data-q-sub-label="${idx}" class="font-bold text-matchaDeep"></span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
 
             updateQuickQuoteTotalsOnly(false);
+        }
+
+        function getAppliedShopPromos(subtotal) {
+            const promos = Array.isArray(state.data.shopPromos) ? state.data.shopPromos : [];
+            const matched = promos
+                .filter(p => p.active !== false && subtotal >= Number(p.minSpend || 0))
+                .sort((a, b) => Number(b.minSpend || 0) - Number(a.minSpend || 0));
+
+            const freeShippingPromo = matched.find(p => p.rewardType === 'FREE_SHIPPING') || null;
+            const discountPromo = matched.find(p => p.rewardType === 'DISCOUNT_PERCENT' || p.rewardType === 'DISCOUNT_AMOUNT') || null;
+            let extraDiscount = 0;
+            if (discountPromo) {
+                if (discountPromo.rewardType === 'DISCOUNT_PERCENT') {
+                    extraDiscount = Math.round((subtotal * Number(discountPromo.rewardValue || 0) / 100) * 100) / 100;
+                } else {
+                    extraDiscount = Number(discountPromo.rewardValue || 0);
+                }
+            }
+            return {
+                freeShippingPromo,
+                discountPromo,
+                extraDiscount
+            };
         }
 
         function updateQuickQuoteTotalsOnly(keepManualDiscount = true) {
@@ -2727,7 +2766,7 @@ ${itemLines.join('\n')}
             syncQuoteNextOrderNo(false);
 
             let subtotal = 0;
-            let autoPromoTotal = 0;
+            let autoItemPromoTotal = 0;
 
             state.quickQuoteItems.forEach((q, idx) => {
                 const units = !q.allowSplit
@@ -2738,7 +2777,7 @@ ${itemLines.join('\n')}
                 const sub = units * Number(q.price || 0);
                 subtotal += sub;
                 if (q.promoStepQty > 0 && units >= q.promoStepQty) {
-                    autoPromoTotal += Math.floor(units / q.promoStepQty) * Number(q.promoDiscountAmt || 0);
+                    autoItemPromoTotal += Math.floor(units / q.promoStepQty) * Number(q.promoDiscountAmt || 0);
                 }
 
                 const unitsLbl = document.querySelector(`[data-q-units-label="${idx}"]`);
@@ -2747,24 +2786,41 @@ ${itemLines.join('\n')}
                 if (subLbl) subLbl.textContent = `฿${formatMoneyClean(sub)}`;
             });
 
+            const shopPromoResult = getAppliedShopPromos(subtotal);
+            const totalAutoDiscount = autoItemPromoTotal + shopPromoResult.extraDiscount;
+
+            const discountInp = document.getElementById('quoteDiscountInput');
+            const shippingInp = document.getElementById('quoteShippingInput');
+
+            if (!keepManualDiscount && discountInp) {
+                discountInp.value = totalAutoDiscount;
+            }
+            if (!keepManualDiscount && shippingInp) {
+                if (shopPromoResult.freeShippingPromo) {
+                    if (!shippingInp.dataset.prevShip) shippingInp.dataset.prevShip = shippingInp.value || '35';
+                    shippingInp.value = 0;
+                } else if (shippingInp.dataset.prevShip) {
+                    shippingInp.value = shippingInp.dataset.prevShip;
+                    delete shippingInp.dataset.prevShip;
+                }
+            }
+
             if (promoBanner) {
-                if (autoPromoTotal > 0) {
-                    promoBanner.textContent = `🎁 เข้าเงื่อนไขโปรโมชั่นส่วนลดอัตโนมัติ ฿${formatMoneyClean(autoPromoTotal)} (ระบบคำนวณให้แล้วค่ะ)`;
+                const promoTexts = [];
+                if (autoItemPromoTotal > 0) promoTexts.push(`ส่วนลดตามจำนวนสินค้า ฿${formatMoneyClean(autoItemPromoTotal)}`);
+                if (shopPromoResult.discountPromo) promoTexts.push(`${shopPromoResult.discountPromo.title} (-฿${formatMoneyClean(shopPromoResult.extraDiscount)})`);
+                if (shopPromoResult.freeShippingPromo) promoTexts.push(`🚚 ${shopPromoResult.freeShippingPromo.title} (ค่าส่ง 0฿)`);
+
+                if (promoTexts.length > 0) {
+                    promoBanner.textContent = `🎁 รับสิทธิ์โปรโมชั่น: ${promoTexts.join(' • ')}`;
                     promoBanner.classList.remove('hidden');
                 } else {
                     promoBanner.classList.add('hidden');
                 }
             }
 
-            const discountInp = document.getElementById('quoteDiscountInput');
-            const manualDiscount = Number(discountInp?.value || 0);
-            const effectiveDiscount = (!keepManualDiscount && manualDiscount === 0 && autoPromoTotal > 0)
-                ? autoPromoTotal
-                : (manualDiscount > 0 ? manualDiscount : autoPromoTotal);
-            if (!keepManualDiscount && manualDiscount === 0 && autoPromoTotal > 0 && discountInp) {
-                discountInp.value = autoPromoTotal;
-            }
-            const shipping = Number(document.getElementById('quoteShippingInput')?.value || 0);
+            const effectiveDiscount = Number(discountInp?.value || 0);
+            const shipping = Number(shippingInp?.value || 0);
             const grandTotal = Math.max(0, subtotal - effectiveDiscount + shipping);
 
             document.getElementById('quoteSubtotalDisplay').textContent = '฿' + formatMoneyClean(subtotal);
@@ -2777,7 +2833,9 @@ ${itemLines.join('\n')}
                 discRow?.classList.add('hidden');
                 discRow?.classList.remove('flex');
             }
-            document.getElementById('quoteShippingDisplay').textContent = '฿' + formatMoneyClean(shipping);
+            document.getElementById('quoteShippingDisplay').textContent = shipping === 0 && shopPromoResult.freeShippingPromo
+                ? 'ฟรี (฿0)'
+                : ('฿' + formatMoneyClean(shipping));
             document.getElementById('quoteGrandTotalDisplay').textContent = '฿' + formatMoneyClean(grandTotal);
 
             const msgBox = document.getElementById('quoteMessagePreview');
@@ -3877,6 +3935,21 @@ ${itemLines.join('\n')}
                     renderCatalogSection();
                     return;
                 }
+                const moveCat = e.target.closest('[data-move-cat]');
+                if (moveCat) {
+                    const id = moveCat.dataset.moveCatId;
+                    const dir = Number(moveCat.dataset.moveCat);
+                    const idx = state.data.catalog.findIndex(x => x.id === id);
+                    const targetIdx = idx + dir;
+                    if (idx !== -1 && targetIdx >= 0 && targetIdx < state.data.catalog.length) {
+                        const temp = state.data.catalog[idx];
+                        state.data.catalog[idx] = state.data.catalog[targetIdx];
+                        state.data.catalog[targetIdx] = temp;
+                        saveToLocalStorage(true);
+                        renderCatalogSection();
+                    }
+                    return;
+                }
                 const editCat = e.target.closest('[data-edit-cat]');
                 if (editCat) {
                     const item = state.data.catalog.find(x => x.id === editCat.dataset.editCat);
@@ -4498,6 +4571,43 @@ ${itemLines.join('\n')}
                 }
             });
 
+            // Shop-Wide Auto Promos Modal Events
+            document.getElementById('btnManageShopPromos')?.addEventListener('click', () => {
+                renderShopPromosModal();
+                openModal('shopPromosModal');
+            });
+            document.getElementById('promoRewardTypeSelect')?.addEventListener('change', (e) => {
+                const box = document.getElementById('promoDiscountValBox');
+                if (e.target.value === 'DISCOUNT_PERCENT') box?.classList.remove('hidden');
+                else box?.classList.add('hidden');
+            });
+            document.getElementById('addShopPromoForm')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const minSpend = Number(document.getElementById('promoMinSpendInput').value || 0);
+                const rewardType = document.getElementById('promoRewardTypeSelect').value;
+                const rewardValue = rewardType === 'DISCOUNT_PERCENT' ? Number(document.getElementById('promoDiscountValInput').value || 0) : 0;
+                const customTitle = document.getElementById('promoTitleInput').value.trim();
+                const autoTitle = rewardType === 'FREE_SHIPPING'
+                    ? `ซื้อครบ ${formatMoneyClean(minSpend)}฿ ส่งฟรี EMS`
+                    : `ซื้อครบ ${formatMoneyClean(minSpend)}฿ ลดเพิ่ม ${formatMoneyClean(rewardValue)}%`;
+
+                if (!Array.isArray(state.data.shopPromos)) state.data.shopPromos = [];
+                state.data.shopPromos.push({
+                    id: 'promo_' + Date.now(),
+                    minSpend,
+                    rewardType,
+                    rewardValue,
+                    title: customTitle || autoTitle,
+                    active: true
+                });
+                e.target.reset();
+                document.getElementById('promoDiscountValBox')?.classList.add('hidden');
+                saveToLocalStorage(true);
+                renderShopPromosModal();
+                updateQuickQuoteTotalsOnly(false);
+                showToast('เพิ่มกติกาโปรโมชั่นร้านเรียบร้อยค่ะ 🎁', 'success');
+            });
+
             // Actual Cost Modal Events
             document.getElementById('btnAddCostPaperRow')?.addEventListener('click', () => {
                 addCostPaperRow(state.data.papers[0]?.id || '', 0);
@@ -4985,20 +5095,49 @@ ${itemLines.join('\n')}
             });
         }
 
-        function renderExpCategoriesModal() {
-            const list = document.getElementById('expCatList');
-            if (!list) return;
-            list.innerHTML = state.data.expenseCategories.map((c, idx) => `
-                <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-pinkDivider text-xs">
-                    <span class="font-semibold text-inkWarm">${escapeHtml(c)}</span>
-                    <button type="button" data-del-exp-cat="${idx}" class="text-roseDeep font-bold cursor-pointer">✕</button>
+        function renderShopPromosModal() {
+            const container = document.getElementById('shopPromosListContainer');
+            if (!container) return;
+            const promos = Array.isArray(state.data.shopPromos) ? state.data.shopPromos : [];
+            if (promos.length === 0) {
+                container.innerHTML = `<div class="text-center py-4 text-xs text-inkMuted bg-white rounded-xl border border-dashed border-pinkDivider">ยังไม่มีโปรโมชั่นร้านค่ะ</div>`;
+                return;
+            }
+            container.innerHTML = promos.map((p, idx) => `
+                <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white border ${p.active !== false ? 'border-[#C6E1BE]' : 'border-pinkDivider opacity-60'} text-xs">
+                    <div>
+                        <div class="font-bold text-inkWarm">${escapeHtml(p.title)}</div>
+                        <div class="text-[10px] text-inkMuted">
+                            ซื้อครบ ฿${formatMoneyClean(p.minSpend)} • ${p.rewardType === 'FREE_SHIPPING' ? '🚚 ส่งฟรี 0฿' : p.rewardType === 'DISCOUNT_PERCENT' ? `💸 ลดเพิ่ม ${formatMoneyClean(p.rewardValue)}%` : `💸 ลดเพิ่ม ฿${formatMoneyClean(p.rewardValue)}`}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-toggle-promo="${idx}"
+                            class="px-2.5 py-1 rounded-full text-[10px] font-semibold cursor-pointer ${p.active !== false ? 'bg-matchaSoft text-matchaDeep' : 'bg-gray-100 text-inkMuted'}">
+                            ${p.active !== false ? 'เปิดอยู่' : 'ปิดอยู่'}
+                        </button>
+                        <button type="button" data-del-promo="${idx}" class="text-roseDeep font-bold px-1 cursor-pointer">✕</button>
+                    </div>
                 </div>
             `).join('');
-            list.querySelectorAll('[data-del-exp-cat]').forEach(btn => {
+
+            container.querySelectorAll('[data-toggle-promo]').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    state.data.expenseCategories.splice(Number(btn.dataset.delExpCat), 1);
+                    const idx = Number(btn.dataset.togglePromo);
+                    if (state.data.shopPromos[idx]) {
+                        state.data.shopPromos[idx].active = state.data.shopPromos[idx].active === false;
+                        saveToLocalStorage(true);
+                        renderShopPromosModal();
+                        updateQuickQuoteTotalsOnly(false);
+                    }
+                });
+            });
+            container.querySelectorAll('[data-del-promo]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.data.shopPromos.splice(Number(btn.dataset.delPromo), 1);
                     saveToLocalStorage(true);
-                    renderExpCategoriesModal();
+                    renderShopPromosModal();
+                    updateQuickQuoteTotalsOnly(false);
                 });
             });
         }
