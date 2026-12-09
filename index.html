@@ -1274,6 +1274,33 @@
                     </select>
                 </div>
 
+                <!-- Sub-Options with Price (Option + ราคา/หน่วย) -->
+                <div class="p-3 rounded-2xl bg-pinkBar/40 border border-pinkDivider space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-roseDeep">✨ ตัวเลือกประเภท / ผิวสัมผัส / งานเคลือบ (พร้อมราคา)</span>
+                        <button type="button" id="btnAddCatVariantRow"
+                            class="px-2.5 py-1 rounded-full bg-white hover:bg-pinkBar border border-pinkDivider text-[11px] font-semibold text-roseDeep cursor-pointer">
+                            + เพิ่มตัวเลือก
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                        <button type="button" data-variant-preset="PP_GLOSS_MATTE"
+                            class="px-2 py-0.5 rounded-full bg-white border border-pinkDivider text-[10px] text-roseDeep cursor-pointer">
+                            + PP เงา / PP ด้าน
+                        </button>
+                        <button type="button" data-variant-preset="COAT_UNCOAT"
+                            class="px-2 py-0.5 rounded-full bg-white border border-pinkDivider text-[10px] text-roseDeep cursor-pointer">
+                            + ไม่เคลือบ / เคลือบ
+                        </button>
+                        <button type="button" data-variant-preset="STOCK_FILMS"
+                            class="px-2 py-0.5 rounded-full bg-matchaSoft border border-[#C6E1BE] text-[10px] text-matchaDeep font-semibold cursor-pointer">
+                            + ดึงฟิล์มจากคลังทั้งหมด
+                        </button>
+                    </div>
+                    <div id="catVariantsRowsContainer" class="space-y-1.5 max-h-44 overflow-y-auto pr-0.5"></div>
+                    <p class="text-[10px] text-inkMuted">หากไม่มีตัวเลือกย่อย ระบบจะใช้ราคาต่อหน่วยด้านบนเป็นหลักค่ะ</p>
+                </div>
+
                 <!-- Auto Promotion Rule -->
                 <div class="p-3 rounded-2xl bg-matchaSoft/65 border border-[#C6E1BE] space-y-2">
                     <span class="block text-xs font-bold text-matchaDeep">🏷️ กติกาส่วนลดอัตโนมัติ (ถ้ามี)</span>
@@ -1857,14 +1884,19 @@
                 subtotal += sub;
                 sumParts.push(formatMoneyClean(sub));
 
+                const optionTags = [];
+                if (q.selectedMaterial) optionTags.push(q.selectedMaterial);
+                if (q.selectedFilm && q.selectedFilm !== 'NONE') optionTags.push(q.selectedFilm);
+                const displayName = optionTags.length > 0 ? `${q.name} (${optionTags.join(' • ')})` : q.name;
+
                 if (!q.allowSplit) {
-                    itemLines.push(`- ${q.name} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    itemLines.push(`- ${displayName} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
                 } else if (q.splitMode === 'CUSTOM_DESIGNS') {
                     const list = Array.isArray(q.customDesigns) ? q.customDesigns : [];
                     const breakdown = list.map((cnt, i) => `ลายที่ ${i + 1}: ${Number(cnt || 0)} ${q.unit}`).join(', ');
-                    itemLines.push(`- ${q.name} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    itemLines.push(`- ${displayName} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
                 } else {
-                    itemLines.push(`- ${q.name} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
+                    itemLines.push(`- ${displayName} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(q.price)}฿/${q.unit}) = ${formatMoneyClean(sub)} บาท`);
                 }
             });
 
@@ -2518,26 +2550,62 @@ ${itemLines.join('\n')}
             else if (state.catalogSort === 'PRICE_DESC') items.sort((a, b) => Number(b.price) - Number(a.price));
 
             if (gridEl) {
-                gridEl.innerHTML = items.map(item => `
-                    <div class="soft-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2">
+                gridEl.innerHTML = items.map(item => {
+                    const variants = getCatalogItemVariants(item);
+                    const hasVariants = variants.length > 0;
+                    const activePrice = hasVariants ? Number(variants[0].price) : Number(item.price);
+                    const priceSummary = hasVariants
+                        ? variants.map(v => `${v.label} ฿${formatMoneyClean(v.price)}`).join(' • ')
+                        : '';
+
+                    return `
+                    <div data-cat-card="${escapeHtml(item.id)}" class="soft-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2.5">
                         <div>
                             <div class="flex items-start justify-between gap-2">
-                                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep">${escapeHtml(item.category)}</span>
-                                <div class="flex items-center gap-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep">${escapeHtml(item.category)}</span>
+                                    ${priceSummary ? `<span class="text-[10px] text-inkMuted">${escapeHtml(priceSummary)} / ${escapeHtml(item.unit)}</span>` : ''}
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
                                     <button type="button" data-edit-cat="${escapeHtml(item.id)}" class="text-xs px-1.5 py-0.5 rounded-full bg-white border border-pinkDivider cursor-pointer">✏️</button>
                                     <button type="button" data-del-cat="${escapeHtml(item.id)}" class="text-xs px-1.5 py-0.5 rounded-full bg-white border border-pinkDivider text-roseDeep cursor-pointer">🗑️</button>
                                 </div>
                             </div>
                             <h4 class="font-display font-bold text-sm text-inkWarm mt-1.5">${escapeHtml(item.name)}</h4>
-                            <div class="flex items-baseline gap-1.5 mt-1">
-                                <span class="font-display font-bold text-base text-matchaDeep">฿${formatMoneyClean(item.price)}</span>
-                                <span class="text-xs text-inkMuted">/ ${escapeHtml(item.unit)}</span>
+                            <div class="text-[11px] text-roseDeep font-medium mt-0.5">
+                                ${item.minText ? `${escapeHtml(item.minText)} • ` : ''}${item.allowSplit !== false ? 'แยกลายได้' : 'กรอกจำนวนรวม'}
                             </div>
-                            ${item.minText ? `<p class="text-[11px] text-inkMuted mt-0.5">${escapeHtml(item.minText)}</p>` : ''}
                             ${item.promoStepQty > 0 ? `<p class="text-[10px] text-matchaDark font-semibold mt-0.5">🎁 ทุกๆ ${item.promoStepQty} ${escapeHtml(item.unit)} ลด ${item.promoDiscountAmt}฿</p>` : ''}
                         </div>
+
+                        <div class="space-y-2 pt-2 border-t border-creamDivider">
+                            ${hasVariants ? `
+                                <div>
+                                    <span class="block text-[10px] font-semibold text-inkMuted mb-1">เลือกประเภท / ผิวสัมผัส / งานเคลือบ</span>
+                                    <select class="card-variant-sel soft-select text-xs py-1.5">
+                                        ${variants.map((v, vIdx) => `
+                                            <option value="${vIdx}" data-v-label="${escapeHtml(v.label)}" data-v-price="${v.price}">
+                                                ${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)} / ${escapeHtml(item.unit)}
+                                            </option>
+                                        `).join('')}
+                                    </select>
+                                </div>
+                            ` : ''}
+
+                            <div class="flex items-center justify-between gap-2 pt-0.5">
+                                <div class="flex items-baseline gap-1">
+                                    <span class="card-live-price font-display font-bold text-base text-matchaDeep">฿${formatMoneyClean(activePrice)}</span>
+                                    <span class="text-xs text-inkMuted">/ ${escapeHtml(item.unit)}</span>
+                                </div>
+                                <button type="button" data-quick-add-cat="${escapeHtml(item.id)}"
+                                    class="py-1.5 px-3.5 rounded-full bg-roseBtn hover:bg-roseBtnHover text-white text-xs font-semibold soft-shadow-sm transition cursor-pointer shrink-0">
+                                    + ลงเครื่องคิดราคา
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                `).join('');
+                    `;
+                }).join('');
             }
             renderQuickQuoteSection();
         }
@@ -2575,9 +2643,27 @@ ${itemLines.join('\n')}
                         return `
                             <div data-q-card="${idx}" class="p-3 rounded-2xl bg-white border border-pinkDivider space-y-2 text-xs">
                                 <div class="flex items-start justify-between gap-2">
-                                    <span class="font-bold text-inkWarm">${escapeHtml(q.name)}</span>
+                                    <div>
+                                        <span class="font-bold text-inkWarm">${escapeHtml(q.name)}</span>
+                                        ${q.selectedOption ? `
+                                            <div class="mt-1">
+                                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-pinkBar text-roseDeep font-semibold">${escapeHtml(q.selectedOption)} — ฿${formatMoneyClean(q.price)}/${escapeHtml(q.unit)}</span>
+                                            </div>
+                                        ` : ''}
+                                    </div>
                                     <button type="button" data-remove-quote="${idx}" class="text-roseDeep font-bold cursor-pointer">✕</button>
                                 </div>
+                                ${Array.isArray(q.variants) && q.variants.length > 0 ? `
+                                    <div class="pt-0.5">
+                                        <select data-q-variant-sel="${idx}" class="soft-select text-[11px] py-1">
+                                            ${q.variants.map((v, vIdx) => `
+                                                <option value="${vIdx}" ${q.selectedOption === v.label ? 'selected' : ''}>
+                                                    ${escapeHtml(v.label)} — ฿${formatMoneyClean(v.price)} / ${escapeHtml(q.unit)}
+                                                </option>
+                                            `).join('')}
+                                        </select>
+                                    </div>
+                                ` : ''}
                                 ${q.allowSplit ? `
                                     <div class="flex items-center gap-1.5 bg-pinkBar/40 p-1 rounded-full">
                                         <button type="button" data-q-mode="EQUAL" data-q-idx="${idx}"
@@ -3804,8 +3890,49 @@ ${itemLines.join('\n')}
                     document.getElementById('catAllowSplit').value = item.allowSplit === false ? 'false' : 'true';
                     document.getElementById('catPromoStepQty').value = item.promoStepQty || '';
                     document.getElementById('catPromoDiscountAmt').value = item.promoDiscountAmt || '';
+                    document.getElementById('catCategoryDatalist').innerHTML = state.data.catalogCategories.map(c => `<option value="${escapeHtml(c)}">`).join('');
+
+                    const vContainer = document.getElementById('catVariantsRowsContainer');
+                    if (vContainer) {
+                        vContainer.innerHTML = '';
+                        const variants = getCatalogItemVariants(item);
+                        variants.forEach(v => addCatalogVariantRow(v.label, v.price));
+                    }
+
                     document.getElementById('catalogModalTitle').textContent = 'แก้ไขสินค้าในแคตตาล็อก';
                     openModal('catalogModal');
+                    return;
+                }
+                const quickAddCat = e.target.closest('[data-quick-add-cat]');
+                if (quickAddCat) {
+                    const catId = quickAddCat.dataset.quickAddCat;
+                    const item = state.data.catalog.find(x => x.id === catId);
+                    if (!item) return;
+                    const card = quickAddCat.closest('[data-cat-card]');
+                    const variants = getCatalogItemVariants(item);
+                    const varSel = card?.querySelector('.card-variant-sel');
+                    const chosenVar = varSel && variants[Number(varSel.value)]
+                        ? variants[Number(varSel.value)]
+                        : (variants[0] || null);
+
+                    state.quickQuoteItems.push({
+                        catalogId: item.id,
+                        name: item.name,
+                        unit: item.unit,
+                        price: chosenVar ? Number(chosenVar.price) : Number(item.price),
+                        allowSplit: item.allowSplit !== false,
+                        variants,
+                        selectedOption: chosenVar ? chosenVar.label : '',
+                        splitMode: 'EQUAL',
+                        designs: 1,
+                        perDesign: 50,
+                        customDesigns: [50, 50],
+                        qty: 1,
+                        promoStepQty: Number(item.promoStepQty || 0),
+                        promoDiscountAmt: Number(item.promoDiscountAmt || 0)
+                    });
+                    renderQuickQuoteSection();
+                    showToast(`เพิ่ม "${item.name}${chosenVar ? ' (' + chosenVar.label + ')' : ''}" ลงเครื่องคิดราคาแล้วค่ะ 🧮`, 'success');
                     return;
                 }
                 const delCat = e.target.closest('[data-del-cat]');
@@ -3906,16 +4033,16 @@ ${itemLines.join('\n')}
                         const p = state.data.papers.find(x => x.id === id);
                         if (!p) return;
                         document.getElementById('restockItemName').textContent = p.name;
-                        document.getElementById('restockCurrentMeta').textContent = `คงเหลือปัจจุบัน: ${p.stock} แผ่น • ทุนเดิม: ฿${formatMoney(p.cost)}/แผ่น`;
-                        document.getElementById('restockQtyLabel').textContent = 'จำนวนแผ่นที่ซื้อเพิ่ม *';
+                        document.getElementById('restockCurrentMeta').textContent = `คงเหลือปัจจุบัน: ${formatMoneyClean(p.stock)} แผ่น • ทุนเฉลี่ย: ฿${formatMoney(p.cost)}/แผ่น`;
+                        document.getElementById('restockQtyLabel').textContent = 'จำนวนที่เติมเพิ่ม (แผ่น) *';
                     } else {
                         const f = state.data.films.find(x => x.id === id);
                         if (!f) return;
                         document.getElementById('restockItemName').textContent = f.name;
-                        document.getElementById('restockCurrentMeta').textContent = `คงเหลือปัจจุบัน: ${f.stockCm} ซม. • ทุนเดิม: ฿${Number(f.costPerCm).toFixed(3)}/ซม.`;
-                        document.getElementById('restockQtyLabel').textContent = 'ความยาวที่ซื้อเพิ่ม (ซม.) *';
+                        document.getElementById('restockCurrentMeta').textContent = `คงเหลือปัจจุบัน: ${formatMoneyClean(f.stockCm)} ซม. • ทุนเฉลี่ย: ฿${Number(f.costPerCm).toFixed(3)}/ซม.`;
+                        document.getElementById('restockQtyLabel').textContent = 'ความยาวที่เติมเพิ่ม (ซม.) *';
                     }
-                    document.getElementById('restockAvgPreview').textContent = 'กรอกจำนวนและยอดเงินเพื่อดูต้นทุนเฉลี่ยใหม่';
+                    document.getElementById('restockAvgPreview').textContent = 'กรอกจำนวนและยอดเงินเพื่อดูต้นทุนใหม่';
                     openModal('restockModal');
                     return;
                 }
@@ -3932,6 +4059,42 @@ ${itemLines.join('\n')}
                     state.data.transfers = state.data.transfers.filter(x => x.id !== delTrf.dataset.delTrf);
                     saveToLocalStorage(true);
                     renderProfitSection();
+                    return;
+                }
+            });
+
+            // Change Events
+            document.addEventListener('change', (e) => {
+                const printChk = e.target.closest('[data-print-chk]');
+                if (printChk) {
+                    const id = printChk.dataset.printChk;
+                    if (printChk.checked) state.selectedOrderIdsForPrint.add(id);
+                    else state.selectedOrderIdsForPrint.delete(id);
+                    updateSelectedPrintBadge();
+                    return;
+                }
+                const statusSel = e.target.closest('[data-status-order]');
+                if (statusSel) {
+                    const o = state.data.orders.find(x => x.id === statusSel.dataset.statusOrder);
+                    if (o) {
+                        o.status = statusSel.value;
+                        saveToLocalStorage(true);
+                        renderOrdersSection();
+                        showToast(`อัปเดตสถานะ ${o.orderNo} เป็น ${o.status} แล้วค่ะ`, 'success');
+                    }
+                    return;
+                }
+                const trackInput = e.target.closest('[data-tracking-order]');
+                if (trackInput) {
+                    const o = state.data.orders.find(x => x.id === trackInput.dataset.trackingOrder);
+                    if (o) {
+                        o.tracking = trackInput.value.trim();
+                        if (o.tracking && o.status !== 'SHIPPED') o.status = 'SHIPPED';
+                        saveToLocalStorage(true);
+                        renderOrdersSection();
+                        showToast(`บันทึกเลขพัสดุ ${o.orderNo} เรียบร้อยค่ะ 📦`, 'success');
+                    }
+                    return;
                 }
             });
 
@@ -4049,75 +4212,47 @@ ${itemLines.join('\n')}
                     document.head.appendChild(dynamicPageStyle);
                 }
                 dynamicPageStyle.textContent = layout === 'SINGLE'
-                    ? `@page { size: 148mm 105mm; margin: 0; }`
-                    : `@page { size: A4 landscape; margin: 0; }`;
-
+                    ? `@page { size: 148mm 105mm; margin: 0mm; }`
+                    : `@page { size: A4 landscape; margin: 0mm; }`;
                 if (isPdfSave) {
-                    showToast('เลือกปลายทางเป็น "บันทึกเป็น PDF / Save as PDF" ในหน้าต่างถัดไปได้เลยค่ะ 📥', 'info');
+                    showToast('ในหน้าต่างพิมพ์ ให้เลือกปลายทางเป็น "Save as PDF / บันทึกเป็น PDF" นะคะ 📥', 'info');
                 }
-                setTimeout(() => window.print(), 150);
+                setTimeout(() => window.print(), 180);
             }
 
+            document.getElementById('btnPrintSelectedOrders')?.addEventListener('click', () => {
+                const ids = [...state.selectedOrderIdsForPrint];
+                openPrintPreview(ids, null);
+            });
             document.getElementById('btnToggleDemoSlipsInOverlay')?.addEventListener('click', () => {
                 const layout = document.getElementById('printLayoutSelect').value;
-                openPrintPreview([], layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]]);
-            });
-            document.getElementById('btnPrintSelectedOrders')?.addEventListener('click', () => {
-                openPrintPreview([...state.selectedOrderIdsForPrint]);
-            });
-            document.getElementById('printLayoutSelect')?.addEventListener('change', () => {
-                const layout = document.getElementById('printLayoutSelect').value;
-                if (state.lastPreviewDemoOrders) {
-                    state.lastPreviewDemoOrders = layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]];
+                if (state.lastPreviewDemoOrders && state.selectedOrderIdsForPrint.size > 0) {
+                    openPrintPreview([...state.selectedOrderIdsForPrint], null);
+                } else {
+                    const demoList = layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]];
+                    openPrintPreview([], demoList);
                 }
-                openPrintPreview([...state.selectedOrderIdsForPrint], state.lastPreviewDemoOrders);
             });
-            document.getElementById('printColorModeSelect')?.addEventListener('change', () => openPrintPreview([...state.selectedOrderIdsForPrint], state.lastPreviewDemoOrders));
-            document.getElementById('btnSaveSlipPdf')?.addEventListener('click', () => triggerSlipPrintOrPdf(true));
-            document.getElementById('btnTriggerBrowserPrint')?.addEventListener('click', () => triggerSlipPrintOrPdf(false));
-            document.getElementById('btnClosePrintOverlay')?.addEventListener('click', () => {
-                state.lastPreviewDemoOrders = null;
-                document.getElementById('printOverlay').classList.add('hidden');
+            ['printLayoutSelect', 'printColorModeSelect'].forEach(id => {
+                document.getElementById(id)?.addEventListener('change', () => {
+                    const layout = document.getElementById('printLayoutSelect').value;
+                    if (state.lastPreviewDemoOrders) {
+                        const demoList = layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]];
+                        openPrintPreview([], demoList);
+                    } else {
+                        openPrintPreview([...state.selectedOrderIdsForPrint], null);
+                    }
+                });
             });
             window.addEventListener('resize', () => {
                 if (!document.getElementById('printOverlay')?.classList.contains('hidden')) {
                     scaleA4SheetsToFitScreen();
                 }
             });
-
-            // Delegated Change / Input Events
-            document.addEventListener('change', (e) => {
-                const printChk = e.target.closest('[data-print-chk]');
-                if (printChk) {
-                    const id = printChk.dataset.printChk;
-                    if (printChk.checked) state.selectedOrderIdsForPrint.add(id);
-                    else state.selectedOrderIdsForPrint.delete(id);
-                    updateSelectedPrintBadge();
-                    return;
-                }
-                const statusSel = e.target.closest('[data-status-order]');
-                if (statusSel) {
-                    const o = state.data.orders.find(x => x.id === statusSel.dataset.statusOrder);
-                    if (o) {
-                        o.status = statusSel.value;
-                        saveToLocalStorage(true);
-                        renderOrdersSection();
-                        showToast(`อัปเดตสถานะ ${o.orderNo} เป็น ${o.status} แล้วค่ะ`, 'success');
-                    }
-                    return;
-                }
-                const trackInput = e.target.closest('[data-tracking-order]');
-                if (trackInput) {
-                    const o = state.data.orders.find(x => x.id === trackInput.dataset.trackingOrder);
-                    if (o) {
-                        o.tracking = trackInput.value.trim();
-                        if (o.tracking && o.status !== 'SHIPPED') o.status = 'SHIPPED';
-                        saveToLocalStorage(true);
-                        renderOrdersSection();
-                        showToast(`บันทึกเลขพัสดุ ${o.orderNo} เรียบร้อยค่ะ 📦`, 'success');
-                    }
-                    return;
-                }
+            document.getElementById('btnSaveSlipPdf')?.addEventListener('click', () => triggerSlipPrintOrPdf(true));
+            document.getElementById('btnTriggerBrowserPrint')?.addEventListener('click', () => triggerSlipPrintOrPdf(false));
+            document.getElementById('btnClosePrintOverlay')?.addEventListener('click', () => {
+                document.getElementById('printOverlay').classList.add('hidden');
             });
 
             document.addEventListener('input', (e) => {
@@ -4139,6 +4274,28 @@ ${itemLines.join('\n')}
                         state.quickQuoteItems[idx].customDesigns[dIdx] = qCustom.value === '' ? '' : Number(qCustom.value || 0);
                         updateQuickQuoteTotalsOnly(false);
                     }
+                    return;
+                }
+                const qVariantSel = e.target.closest('[data-q-variant-sel]');
+                if (qVariantSel) {
+                    const idx = Number(qVariantSel.dataset.qVariantSel);
+                    const qItem = state.quickQuoteItems[idx];
+                    const vObj = qItem?.variants?.[Number(qVariantSel.value)];
+                    if (qItem && vObj) {
+                        qItem.selectedOption = vObj.label;
+                        qItem.price = Number(vObj.price);
+                        renderQuickQuoteSection();
+                    }
+                    return;
+                }
+                const cardVarSel = e.target.closest('.card-variant-sel');
+                if (cardVarSel) {
+                    const card = cardVarSel.closest('[data-cat-card]');
+                    const opt = cardVarSel.options[cardVarSel.selectedIndex];
+                    const priceEl = card?.querySelector('.card-live-price');
+                    if (priceEl && opt) {
+                        priceEl.textContent = '฿' + formatMoneyClean(opt.dataset.vPrice || 0);
+                    }
                 }
             });
 
@@ -4148,12 +4305,16 @@ ${itemLines.join('\n')}
                 const catId = ddEl?.value;
                 const item = state.data.catalog.find(x => x.id === catId);
                 if (item) {
+                    const variants = getCatalogItemVariants(item);
+                    const chosenVar = variants[0] || null;
                     state.quickQuoteItems.push({
                         catalogId: item.id,
                         name: item.name,
                         unit: item.unit,
-                        price: Number(item.price),
+                        price: chosenVar ? Number(chosenVar.price) : Number(item.price),
                         allowSplit: item.allowSplit !== false,
+                        variants,
+                        selectedOption: chosenVar ? chosenVar.label : '',
                         splitMode: 'EQUAL',
                         designs: 1,
                         perDesign: 50,
@@ -4195,14 +4356,17 @@ ${itemLines.join('\n')}
                     }
                     const sub = units * Number(q.price || 0);
                     subtotal += sub;
+
+                    const displayName = q.selectedOption ? `${q.name} (${q.selectedOption})` : q.name;
+
                     if (!q.allowSplit) {
-                        return `${q.name} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
+                        return `${displayName} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
                     } else if (q.splitMode === 'CUSTOM_DESIGNS') {
                         const list = Array.isArray(q.customDesigns) ? q.customDesigns : [];
                         const breakdown = list.map((cnt, i) => `ลายที่ ${i + 1}: ${Number(cnt || 0)}`).join(', ');
-                        return `${q.name} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
+                        return `${displayName} ${list.length} ลาย (${breakdown}) รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
                     } else {
-                        return `${q.name} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
+                        return `${displayName} ${q.designs} ลาย ลายละ ${q.perDesign} ${q.unit} รวม ${units} ${q.unit} (${formatMoneyClean(sub)}฿)`;
                     }
                 });
                 openAddOrEditOrderModal(null, {
@@ -4251,9 +4415,34 @@ ${itemLines.join('\n')}
             document.getElementById('btnAddCatalogItem')?.addEventListener('click', () => {
                 document.getElementById('catalogForm').reset();
                 document.getElementById('catEditId').value = '';
+                const vContainer = document.getElementById('catVariantsRowsContainer');
+                if (vContainer) vContainer.innerHTML = '';
                 document.getElementById('catalogModalTitle').textContent = 'เพิ่มสินค้าในแคตตาล็อก';
                 document.getElementById('catCategoryDatalist').innerHTML = state.data.catalogCategories.map(c => `<option value="${escapeHtml(c)}">`).join('');
                 openModal('catalogModal');
+            });
+            document.getElementById('btnAddCatVariantRow')?.addEventListener('click', () => {
+                const basePrice = Number(document.getElementById('catPrice')?.value || 0);
+                addCatalogVariantRow('', basePrice);
+            });
+            document.querySelectorAll('[data-variant-preset]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const basePrice = Number(document.getElementById('catPrice')?.value || 0);
+                    const type = btn.dataset.variantPreset;
+                    if (type === 'PP_GLOSS_MATTE') {
+                        addCatalogVariantRow('PP เงา', basePrice);
+                        addCatalogVariantRow('PP ด้าน', basePrice);
+                    } else if (type === 'COAT_UNCOAT') {
+                        addCatalogVariantRow('ไม่เคลือบ/เงา', basePrice);
+                        addCatalogVariantRow('เคลือบ', basePrice + 3);
+                    } else if (type === 'STOCK_FILMS') {
+                        if (state.data.films.length === 0) {
+                            showToast('ยังไม่มีรายการฟิล์มในคลังวัสดุค่ะ', 'info');
+                            return;
+                        }
+                        state.data.films.forEach(f => addCatalogVariantRow(f.name, basePrice));
+                    }
+                });
             });
             document.getElementById('catalogForm')?.addEventListener('submit', (e) => {
                 e.preventDefault();
@@ -4262,14 +4451,22 @@ ${itemLines.join('\n')}
                 if (catName && !state.data.catalogCategories.includes(catName)) {
                     state.data.catalogCategories.push(catName);
                 }
+                const variants = [];
+                document.querySelectorAll('#catVariantsRowsContainer > div').forEach(row => {
+                    const label = row.querySelector('.cat-var-label')?.value.trim();
+                    const price = Number(row.querySelector('.cat-var-price')?.value || 0);
+                    if (label) variants.push({ label, price });
+                });
+                const basePrice = variants.length > 0 ? variants[0].price : Number(document.getElementById('catPrice').value || 0);
                 const obj = {
                     id: editId || ('cat_' + Date.now()),
                     name: document.getElementById('catName').value.trim(),
                     category: catName,
                     unit: document.getElementById('catUnit').value.trim(),
-                    price: Number(document.getElementById('catPrice').value || 0),
+                    price: basePrice,
                     minText: document.getElementById('catMinText').value.trim(),
                     allowSplit: document.getElementById('catAllowSplit').value === 'true',
+                    variants,
                     promoStepQty: Number(document.getElementById('catPromoStepQty').value || 0),
                     promoDiscountAmt: Number(document.getElementById('catPromoDiscountAmt').value || 0)
                 };
@@ -4410,44 +4607,6 @@ ${itemLines.join('\n')}
                 closeModal('actualCostModal');
                 renderAll();
                 showToast('บันทึกต้นทุนจริงหลายรายการเรียบร้อยแล้วค่ะ 🧾', 'success');
-            });
-            ['costPaperSelect', 'costPaperQty', 'costFilmSelect', 'costFilmCm', 'costPackaging', 'costActualShipping'].forEach(id => {
-                document.getElementById(id)?.addEventListener('input', updateActualCostPreview);
-            });
-            document.getElementById('actualCostForm')?.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const orderId = document.getElementById('costOrderId').value;
-                const o = state.data.orders.find(x => x.id === orderId);
-                if (!o) return;
-                const paperId = document.getElementById('costPaperSelect').value;
-                const filmId = document.getElementById('costFilmSelect').value;
-                const paper = state.data.papers.find(p => p.id === paperId);
-                const film = state.data.films.find(f => f.id === filmId);
-                const pQty = Number(document.getElementById('costPaperQty').value || 0);
-                const fCm = Number(document.getElementById('costFilmCm').value || 0);
-                const pkg = Number(document.getElementById('costPackaging').value || 0);
-                const ship = Number(document.getElementById('costActualShipping').value || 0);
-                const deduct = document.getElementById('costDeductStockChk').checked;
-
-                const pCost = pQty * Number(paper?.cost || 0);
-                const fCost = fCm * Number(film?.costPerCm || 0);
-                const totalCost = pCost + fCost + pkg + ship;
-
-                if (deduct) {
-                    if (paper && pQty > 0) paper.stock = Math.max(0, Number(paper.stock) - pQty);
-                    if (film && fCm > 0) film.stockCm = Math.max(0, Number(film.stockCm) - fCm);
-                }
-
-                o.actualCost = totalCost;
-                o.costBreakdown = {
-                    paperId, paperQty: pQty, paperCost: pCost,
-                    filmId, filmCm: fCm, filmCost: fCost,
-                    packagingCost: pkg, actualShippingCost: ship, totalCost
-                };
-                saveToLocalStorage(true);
-                closeModal('actualCostModal');
-                renderAll();
-                showToast('บันทึกต้นทุนจริงเรียบร้อยแล้วค่ะ 🧾', 'success');
             });
 
             // Paper & Film Add/Edit/Restock
@@ -4732,13 +4891,12 @@ ${itemLines.join('\n')}
                     return;
                 }
                 localStorage.setItem(LS_PIN_KEY, p1);
-                sessionStorage.setItem(SS_PIN_UNLOCKED_KEY, '1');
                 state.data.appPin = p1;
+                sessionStorage.setItem(SS_PIN_UNLOCKED_KEY, '1');
                 saveToLocalStorage(true);
-                document.getElementById('pinSaveForm').reset();
                 updatePinLockUI();
                 closeModal('pinSettingsModal');
-                showToast('ตั้งรหัสล็อกหน้าเว็บและซิงก์ทุกเครื่องแล้วค่ะ 🔒', 'success');
+                showToast('ตั้งรหัส PIN ล็อกหน้าเว็บสำเร็จแล้วค่ะ 🔒', 'success');
             });
             document.getElementById('btnLockNow')?.addEventListener('click', () => {
                 sessionStorage.removeItem(SS_PIN_UNLOCKED_KEY);
@@ -4747,26 +4905,65 @@ ${itemLines.join('\n')}
             });
             document.getElementById('btnDisablePin')?.addEventListener('click', () => {
                 localStorage.removeItem(LS_PIN_KEY);
-                sessionStorage.removeItem(SS_PIN_UNLOCKED_KEY);
                 state.data.appPin = '';
+                sessionStorage.removeItem(SS_PIN_UNLOCKED_KEY);
                 saveToLocalStorage(true);
                 updatePinLockUI();
                 closeModal('pinSettingsModal');
-                showToast('ปิดการใช้รหัสผ่านล็อกหน้าเว็บทุกเครื่องแล้วค่ะ 🔓', 'info');
+                showToast('ปิดการใช้รหัส PIN ล็อกหน้าเว็บแล้วค่ะ 🔓', 'info');
             });
             document.getElementById('pinUnlockForm')?.addEventListener('submit', (e) => {
                 e.preventDefault();
                 const entered = document.getElementById('pinUnlockInput').value.trim();
                 const saved = localStorage.getItem(LS_PIN_KEY);
+                const errEl = document.getElementById('pinUnlockError');
                 if (entered === saved) {
                     sessionStorage.setItem(SS_PIN_UNLOCKED_KEY, '1');
+                    errEl?.classList.add('hidden');
                     document.getElementById('pinUnlockInput').value = '';
-                    document.getElementById('pinUnlockError').classList.add('hidden');
                     checkInitialPinLock();
+                    showToast('ยินดีต้อนรับกลับมาค่ะ 🌷', 'success');
                 } else {
-                    document.getElementById('pinUnlockError').classList.remove('hidden');
+                    errEl?.classList.remove('hidden');
                 }
             });
+        }
+
+        function getCatalogItemVariants(item) {
+            if (Array.isArray(item.variants) && item.variants.length > 0) {
+                return item.variants;
+            }
+            const base = Number(item.price || 0);
+            if (/PP/i.test(item.name)) {
+                return [
+                    { label: 'PP เงา', price: base },
+                    { label: 'PP ด้าน', price: base }
+                ];
+            }
+            if (/เคลือบ/i.test(item.name) && state.data.films.length > 0) {
+                return state.data.films.map(f => ({ label: f.name, price: base }));
+            }
+            return [];
+        }
+
+        function addCatalogVariantRow(label = '', price = 0) {
+            const container = document.getElementById('catVariantsRowsContainer');
+            if (!container) return;
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded-xl border border-pinkDivider';
+            row.innerHTML = `
+                <div class="col-span-7">
+                    <input type="text" value="${escapeHtml(label)}" placeholder="เช่น PP เงา, เคลือบกลิตเตอร์..." class="cat-var-label soft-input text-xs py-1">
+                </div>
+                <div class="col-span-4">
+                    <input type="number" min="0" step="any" value="${price}" placeholder="ราคา (฿)" class="cat-var-price soft-input text-xs text-center font-semibold py-1">
+                </div>
+                <div class="col-span-1 text-right">
+                    <button type="button" class="cat-var-del text-roseDeep font-bold text-xs px-1 cursor-pointer">✕</button>
+                </div>
+            `;
+            container.appendChild(row);
+            row.querySelector('.cat-var-del')?.addEventListener('click', () => row.remove());
         }
 
         function renderCatalogCategoriesModal() {
