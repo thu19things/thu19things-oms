@@ -435,14 +435,6 @@
 
                         <!-- Action Buttons -->
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button id="btnPreviewDemoSlip" type="button"
-                                class="px-3.5 py-2 rounded-full bg-pinkBar hover:bg-pinkPill text-roseDeep border border-pinkDivider text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
-                                <span>👁️ ตัวอย่าง A6 (1 ใบ)</span>
-                            </button>
-                            <button id="btnPreviewDemoA4" type="button"
-                                class="px-3.5 py-2 rounded-full bg-matchaSoft hover:bg-matchaBar text-matchaDeep border border-[#C6E1BE] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
-                                <span>📄 ตัวอย่างวางหน้า A4 (4 ใบ)</span>
-                            </button>
                             <button id="btnPrintSelectedOrders" type="button"
                                 class="px-3.5 py-2 rounded-full bg-pastelBlue hover:brightness-95 text-slateBlue text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                 <span>🖨️ พิมพ์ใบสั่งซื้อ</span>
@@ -1614,6 +1606,10 @@
                 <span id="printSlipCountLabel" class="text-xs px-2.5 py-0.5 rounded-full bg-white text-roseDeep font-semibold">0 ใบ</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                <button id="btnToggleDemoSlipsInOverlay" type="button"
+                    class="px-3 py-1.5 rounded-full bg-white hover:bg-pinkPill text-roseDeep border border-pinkDivider text-xs font-semibold cursor-pointer">
+                    👁️ โหลดข้อมูลตัวอย่างจำลอง
+                </button>
                 <select id="printLayoutSelect" class="soft-select text-xs py-1.5 w-auto">
                     <option value="A4_4">📄 กระดาษ A4 (เรียงใบ A6 ได้ 4 ใบ/แผ่น)</option>
                     <option value="SINGLE">🧾 ขนาด A6 แนวนอน (148×105 มม. / ใบเดี่ยว)</option>
@@ -3400,9 +3396,17 @@ ${itemLines.join('\n')}
                 if (mTotalQty) qty = mTotalQty[1].trim();
                 else if (mXQty) qty = mXQty[1].trim();
 
+                // แยกรายละเอียดลาย (เช่น "2 ลาย ลายละ 10 ใบ" หรือ "2 ลาย (ลายที่ 1: ...)") ไปไว้ใต้จำนวน
+                let designSub = '';
+                const mDesign = cleanLine.match(/(\d+\s*ลาย(?:\s*ลายละ\s*\d+\s*[^\s(]+|\s*\([^)]+\))?)/);
+                if (mDesign) {
+                    designSub = mDesign[1].trim();
+                }
+
                 let name = cleanLine
                     .replace(/\s*=\s*[\d,]+(?:\.\d+)?\s*บาท.*$/, '')
                     .replace(/\s*\([\d,]+(?:\.\d+)?฿(?:\/[^)]+)?\)/g, '')
+                    .replace(/\s+\d+\s*ลาย(?:\s*ลายละ\s*\d+\s*[^\s(]+|\s*\([^)]+\))?/g, '')
                     .replace(/\s+รวม\s*\d+.*$/, '')
                     .replace(/\s+x\d+.*$/i, '')
                     .trim();
@@ -3411,6 +3415,7 @@ ${itemLines.join('\n')}
                 return {
                     name,
                     qty: qty || '1',
+                    designSub,
                     unitPrice: unitPrice || (lineTotal && qty && !isNaN(parseFloat(qty)) && parseFloat(qty) > 0
                         ? formatMoneyClean(Number(lineTotal.replace(/,/g, '')) / parseFloat(qty))
                         : lineTotal || '-'),
@@ -3419,12 +3424,36 @@ ${itemLines.join('\n')}
             });
         }
 
-        function renderSingleSlipCardHtml(o, logoSrc, isA4Grid = false) {
-            const rows = parseOrderSummaryToSlipRows(o);
-            const minRows = Math.max(rows.length, 3);
+        function splitOrderIntoSlipChunks(o, maxRowsPerSlip = 4) {
+            const allRows = parseOrderSummaryToSlipRows(o);
+            if (allRows.length <= maxRowsPerSlip) {
+                return [{ order: o, rows: allRows, startIndex: 1, pageNum: 1, totalPages: 1 }];
+            }
+            const chunks = [];
+            const totalPages = Math.ceil(allRows.length / maxRowsPerSlip);
+            for (let i = 0; i < allRows.length; i += maxRowsPerSlip) {
+                chunks.push({
+                    order: o,
+                    rows: allRows.slice(i, i + maxRowsPerSlip),
+                    startIndex: i + 1,
+                    pageNum: Math.floor(i / maxRowsPerSlip) + 1,
+                    totalPages
+                });
+            }
+            return chunks;
+        }
+
+        function renderSingleSlipCardHtml(slipChunk, logoSrc, isA4Grid = false) {
+            const o = slipChunk.order || slipChunk;
+            const rows = Array.isArray(slipChunk.rows) ? slipChunk.rows : parseOrderSummaryToSlipRows(o);
+            const startIndex = slipChunk.startIndex || 1;
+            const pageNum = slipChunk.pageNum || 1;
+            const totalPages = slipChunk.totalPages || 1;
+
+            const minRows = Math.max(rows.length, 4);
             const paddedRows = [...rows];
             while (paddedRows.length < minRows) {
-                paddedRows.push({ name: '', qty: '', unitPrice: '', lineTotal: '', isEmpty: true });
+                paddedRows.push({ name: '', qty: '', designSub: '', unitPrice: '', lineTotal: '', isEmpty: true });
             }
 
             const sizeClasses = isA4Grid
@@ -3435,13 +3464,13 @@ ${itemLines.join('\n')}
                 <div class="slip-card ${sizeClasses} rounded-[14px] p-[8px] bg-[#FAD5E8] text-[#4A4543] shadow-xs box-border overflow-hidden" style="font-family: 'Google Sans', sans-serif;">
                     <div class="bg-white rounded-[10px] p-2.5 flex flex-col justify-between h-full">
                         <!-- Header -->
-                        <div class="flex items-center justify-between gap-2 pb-1.5">
-                            <div class="flex items-center gap-3">
-                                <div class="w-16 h-16 rounded-full bg-[#D9F2D6] flex items-center justify-center overflow-hidden shrink-0">
+                        <div class="flex items-center justify-between gap-2 pb-1">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-[58px] h-[58px] min-w-[58px] min-h-[58px] rounded-full bg-[#D9F2D6] flex items-center justify-center overflow-hidden shrink-0">
                                     <img src="${escapeHtml(logoSrc)}" alt="thu19things" class="w-full h-full object-cover"
                                          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                                     <span class="hidden w-full h-full items-center justify-center bg-[#D9F2D6]">
-                                        <svg viewBox="0 0 100 100" class="w-full h-full">
+                                        <svg viewBox="0 0 100 100" class="w-[58px] h-[58px]">
                                             <circle cx="50" cy="50" r="46" fill="#BCEAD0"/>
                                             <polygon points="28,44 33,22 47,36" fill="#3D3735"/>
                                             <polygon points="72,44 67,22 53,36" fill="#3D3735"/>
@@ -3458,13 +3487,16 @@ ${itemLines.join('\n')}
                                     </span>
                                 </div>
                                 <div>
-                                    <div class="font-bold text-[25px] text-[#4A4543] leading-none tracking-tight">รายการสั่งซื้อ</div>
-                                    <div class="text-[15px] font-medium text-[#5A5452] mt-1">@thu19things</div>
+                                    <div class="font-bold text-[22px] text-[#4A4543] leading-none tracking-tight whitespace-nowrap">รายการสั่งซื้อ</div>
+                                    <div class="text-[13px] font-medium text-[#5A5452] mt-1">@thu19things</div>
                                 </div>
                             </div>
 
                             <div class="text-right">
-                                <div class="font-bold text-sm text-[#4A4543]">ออเดอร์ #${escapeHtml(o.orderNo)}</div>
+                                <div class="font-bold text-sm text-[#4A4543]">
+                                    ออเดอร์ #${escapeHtml(o.orderNo)}
+                                    ${totalPages > 1 ? `<span class="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-[#FAD5E8] text-[#B85D7A] ml-0.5">(${pageNum}/${totalPages})</span>` : ''}
+                                </div>
                                 <div class="text-[10px] text-[#5A5452] leading-tight mt-0.5 space-y-0.5">
                                     <div>วันที่ : ${formatThaiDateShort(o.date)}</div>
                                     <div>ชื่อลูกค้า : <span class="font-semibold text-[#3D3735]">${escapeHtml(o.customer)}</span></div>
@@ -3476,33 +3508,36 @@ ${itemLines.join('\n')}
 
                         <!-- Table -->
                         <div class="border-t border-b border-[#5A5452] my-0.5 flex-1 overflow-hidden">
-                            <table class="w-full border-collapse text-[10.5px]">
+                            <table class="w-full border-collapse text-[9.5px]">
                                 <thead>
                                     <tr class="border-b border-[#5A5452] text-[#4A4543] font-semibold">
-                                        <th class="py-1 px-1 text-center w-10 border-r border-[#5A5452]">Check</th>
-                                        <th class="py-1 px-1 text-center w-9 border-r border-[#5A5452]">ลำดับ</th>
-                                        <th class="py-1 px-2 text-left">รายการสินค้า</th>
-                                        <th class="py-1 px-1 text-center w-14">จำนวน</th>
-                                        <th class="py-1 px-1 text-right w-14">ราคา/หน่วย</th>
-                                        <th class="py-1 px-1 text-right w-14">ราคารวม</th>
+                                        <th class="py-0.5 px-1 text-center w-9 border-r border-[#5A5452]">Check</th>
+                                        <th class="py-0.5 px-1 text-center w-8 border-r border-[#5A5452]">ลำดับ</th>
+                                        <th class="py-0.5 px-2 text-left">รายการสินค้า</th>
+                                        <th class="py-0.5 px-1 text-center w-16">จำนวน</th>
+                                        <th class="py-0.5 px-1 text-right w-13">ราคา/หน่วย</th>
+                                        <th class="py-0.5 px-1 text-right w-13">ราคารวม</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     ${paddedRows.map((r, idx) => `
                                         <tr class="align-top">
-                                            <td class="py-0.5 px-1 text-center border-r border-[#5A5452]">
-                                                ${!r.isEmpty ? `<span class="slip-check-circle inline-block w-3 h-3 rounded-full border-[1.5px] border-[#A8DFB5] mt-0.5"></span>` : '&nbsp;'}
+                                            <td class="py-[1.5px] px-1 text-center border-r border-[#5A5452]">
+                                                ${!r.isEmpty ? `<span class="slip-check-circle inline-block w-2.5 h-2.5 rounded-full border-[1.5px] border-[#A8DFB5] mt-0.5"></span>` : '&nbsp;'}
                                             </td>
-                                            <td class="py-0.5 px-1 text-center border-r border-[#5A5452] text-[#5A5452]">
-                                                ${!r.isEmpty ? idx + 1 : ''}
+                                            <td class="py-[1.5px] px-1 text-center border-r border-[#5A5452] text-[#5A5452]">
+                                                ${!r.isEmpty ? startIndex + idx : ''}
                                             </td>
-                                            <td class="py-0.5 px-2 text-left text-[#3D3735] leading-tight">
-                                                ${escapeHtml(r.name)}
-                                                ${idx === 0 && o.note ? `<div class="text-[9px] text-[#B85D7A]">* ${escapeHtml(o.note)}</div>` : ''}
+                                            <td class="py-[1.5px] px-2 text-left text-[#3D3735] leading-tight">
+                                                <div class="line-clamp-1">${escapeHtml(r.name)}</div>
+                                                ${idx === 0 && pageNum === 1 && o.note ? `<div class="text-[8px] text-[#B85D7A] leading-none">* ${escapeHtml(o.note)}</div>` : ''}
                                             </td>
-                                            <td class="py-0.5 px-1 text-center text-[#4A4543] whitespace-nowrap">${escapeHtml(r.qty)}</td>
-                                            <td class="py-0.5 px-1 text-right text-[#4A4543] whitespace-nowrap">${escapeHtml(r.unitPrice)}</td>
-                                            <td class="py-0.5 px-1 text-right font-medium text-[#3D3735] whitespace-nowrap">${escapeHtml(r.lineTotal)}</td>
+                                            <td class="py-[1.5px] px-1 text-center text-[#4A4543] leading-tight">
+                                                <div class="whitespace-nowrap">${escapeHtml(r.qty)}</div>
+                                                ${r.designSub ? `<div class="text-[7px] text-[#786F6B] leading-none">${escapeHtml(r.designSub)}</div>` : ''}
+                                            </td>
+                                            <td class="py-[1.5px] px-1 text-right text-[#4A4543] whitespace-nowrap">${escapeHtml(r.unitPrice)}</td>
+                                            <td class="py-[1.5px] px-1 text-right font-medium text-[#3D3735] whitespace-nowrap">${escapeHtml(r.lineTotal)}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>
@@ -3566,21 +3601,70 @@ ${itemLines.join('\n')}
             });
         }
 
+        function getDemoOrdersList() {
+            const today = getTodayISO();
+            return [
+                {
+                    id: 'demo_1', orderNo: '1226-01', date: today, round: '15/12',
+                    customer: 'คุณแพรว (@praew_cute)', channel: 'X (Twitter)',
+                    itemsSummary: [
+                        'โปสการ์ด 4×6 นิ้ว 1 ด้าน (กึ่งมันด้าน 260 แกรม) 2 ลาย ลายละ 10 ใบ รวม 20 ใบ (5฿/ใบ) = 100 บาท',
+                        'สติกเกอร์ไดคัท 50% ขนาด A4 (เคลือบกลิตเตอร์) รวม 12 แผ่น (45฿/แผ่น) = 540 บาท',
+                        'สติกเกอร์ไดคัท 50% ขนาด A6 (วัสดุ PP เงา) 3 ลาย ลายละ 2 แผ่น รวม 6 แผ่น (12฿/แผ่น) = 72 บาท',
+                        'สติกเกอร์ไดคัท 100% ขนาด 5 ซม. (วัสดุ PP เงา) 1 ลาย ลายละ 20 ดวง รวม 20 ดวง (2.5฿/ดวง) = 50 บาท',
+                        'สติกเกอร์ไดคัท 100% ขนาด 3 ซม. (วัสดุ PP ด้าน) 2 ลาย ลายละ 50 ดวง รวม 100 ดวง (1.5฿/ดวง) = 150 บาท',
+                        'โฟโต้การ์ด ขนาด 5.5×8.5 ซม. (พิมพ์ 2 ด้าน เคลือบโฮโลแกรม) 4 ลาย ลายละ 10 ใบ รวม 40 ใบ (8฿/ใบ) = 320 บาท',
+                        'เข็มกลัดวงกลม ขนาด 4.4 ซม. (เคลือบด้าน) 2 ลาย ลายละ 5 ชิ้น รวม 10 ชิ้น (25฿/ชิ้น) = 250 บาท',
+                        'พวงกุญแจอะคริลิค 2 ด้าน ขนาด 5 ซม. รวม 4 ชิ้น (45฿/ชิ้น) = 180 บาท'
+                    ].join('\n'),
+                    subtotal: 1662, discount: 62, shipping: 50, total: 1650,
+                    note: 'ตัดมุมมน + แถมซองใสค่ะ'
+                },
+                {
+                    id: 'demo_2', orderNo: '1226-02', date: today, round: '15/12',
+                    customer: 'คุณมิ้นท์ (@mint_bakery)', channel: 'LINE',
+                    itemsSummary: 'สติกเกอร์แผ่น A4 ไดคัทตามแบบ รวม 5 แผ่น (35฿/แผ่น) = 175 บาท\nสติกเกอร์ไดคัท 100% ขนาด 4 ซม. 1 ลาย ลายละ 50 ดวง รวม 50 ดวง (2฿/ดวง) = 100 บาท',
+                    subtotal: 275, discount: 0, shipping: 35, total: 310,
+                    note: ''
+                },
+                {
+                    id: 'demo_3', orderNo: '1226-03', date: today, round: '15/12',
+                    customer: 'คุณฟ้า (@fah_studio)', channel: 'IG',
+                    itemsSummary: 'โปสการ์ดขนาด 4×6 นิ้ว 5 ลาย ลายละ 10 ใบ รวม 50 ใบ (12฿/ใบ) = 600 บาท',
+                    subtotal: 600, discount: 30, shipping: 35, total: 605,
+                    note: 'เคลือบโฮโลแกรมลายดาว'
+                },
+                {
+                    id: 'demo_4', orderNo: '1226-04', date: today, round: '15/12',
+                    customer: 'คุณเจนนี่ (@jenny_kpop)', channel: 'X (Twitter)',
+                    itemsSummary: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม. 4 ลาย ลายละ 50 ดวง รวม 200 ดวง (1.5฿/ดวง) = 300 บาท',
+                    subtotal: 300, discount: 20, shipping: 35, total: 315,
+                    note: ''
+                }
+            ];
+        }
+
         function openPrintPreview(orderIds, demoOrders = null) {
             const orders = Array.isArray(demoOrders) && demoOrders.length > 0
                 ? demoOrders
                 : state.data.orders.filter(o => orderIds.includes(o.id));
             if (orders.length === 0) {
-                showToast('กรุณาติ๊กเลือกออเดอร์ที่ต้องการพิมพ์ก่อนนะคะ', 'info');
-                return;
+                showToast('ยังไม่ได้ติ๊กเลือกออเดอร์ กำลังเปิดโหมดตัวอย่างจำลองให้ดูแทนนะคะ 👁️', 'info');
+                const layout = document.getElementById('printLayoutSelect').value;
+                return openPrintPreview([], layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]]);
             }
             state.lastPreviewDemoOrders = demoOrders || null;
+            const slipChunks = orders.flatMap(o => splitOrderIntoSlipChunks(o, 4));
             const layout = document.getElementById('printLayoutSelect').value;
             const colorMode = document.getElementById('printColorModeSelect').value;
-            const pageCount = Math.ceil(orders.length / 4);
+            const pageCount = Math.ceil(slipChunks.length / 4);
             document.getElementById('printSlipCountLabel').textContent = demoOrders
-                ? (layout === 'A4_4' ? 'ตัวอย่าง A4 (4 ใบ / 1 แผ่น)' : 'ตัวอย่าง A6 (1 ใบ)')
-                : (layout === 'A4_4' ? `${orders.length} ใบ (${pageCount} แผ่น A4)` : `${orders.length} ใบ`);
+                ? (layout === 'A4_4' ? `ตัวอย่าง A4 (${slipChunks.length} ใบ / ${pageCount} แผ่น)` : 'ตัวอย่าง A6 (1 ใบ)')
+                : (layout === 'A4_4' ? `${slipChunks.length} ใบ (${pageCount} แผ่น A4)` : `${slipChunks.length} ใบ`);
+            const demoBtn = document.getElementById('btnToggleDemoSlipsInOverlay');
+            if (demoBtn) {
+                demoBtn.textContent = demoOrders ? '✨ กำลังดูตัวอย่างจำลอง' : '👁️ ดูตัวอย่างจำลอง';
+            }
 
             const pageHintEl = document.getElementById('printPreviewPageHint');
             if (pageHintEl) {
@@ -3594,27 +3678,30 @@ ${itemLines.join('\n')}
 
             if (layout === 'SINGLE') {
                 container.className = `mx-auto p-4 print-grid-single max-w-2xl flex flex-col items-center gap-4 ${colorMode === 'BW' ? 'print-bw-mode' : ''}`;
-                container.innerHTML = orders.map(o => renderSingleSlipCardHtml(o, logoSrc, false)).join('');
+                container.innerHTML = slipChunks.map(chunk => renderSingleSlipCardHtml(chunk, logoSrc, false)).join('');
             } else {
                 // แบ่งกลุ่มทีละ 4 ใบต่อ 1 แผ่นกระดาษ A4 แนวนอนจริง พร้อมระยะ Bleed 3 มม.
                 const pages = [];
-                for (let i = 0; i < orders.length; i += 4) {
-                    pages.push(orders.slice(i, i + 4));
+                for (let i = 0; i < slipChunks.length; i += 4) {
+                    pages.push(slipChunks.slice(i, i + 4));
                 }
                 container.className = `mx-auto p-4 flex flex-col items-center gap-6 ${colorMode === 'BW' ? 'print-bw-mode' : ''}`;
-                container.innerHTML = pages.map((pageOrders, pIdx) => `
+                container.innerHTML = pages.map((pageChunks, pIdx) => `
                     <div class="flex flex-col items-center gap-1.5">
                         <span class="text-[11px] font-semibold text-roseDeep bg-pinkBar/70 px-3 py-0.5 rounded-full print:hidden">
                             แผ่นที่ ${pIdx + 1} / ${pages.length} (A4 แนวนอน — เว้นระยะ Bleed 3 มม. รอบด้าน)
                         </span>
                         <div class="a4-sheet-outer overflow-hidden shadow-lg rounded-lg border border-pinkDivider bg-white">
                             <div class="a4-sheet-wrapper w-[297mm] h-[210mm] bg-white relative box-border">
+                                <!-- เส้นประรอยตัดแนวตั้งและแนวนอนตรงกลางแผ่น A4 -->
+                                <div class="pointer-events-none absolute inset-y-[3mm] left-1/2 -translate-x-1/2 border-l border-dashed border-[#B5A9A4] z-10"></div>
+                                <div class="pointer-events-none absolute inset-x-[3mm] top-1/2 -translate-y-1/2 border-t border-dashed border-[#B5A9A4] z-10"></div>
                                 <div class="print-grid-a4 w-[297mm] h-[210mm] p-[3mm] gap-[3mm] box-border grid grid-cols-2 grid-rows-2">
                                     ${[0, 1, 2, 3].map(slotIdx => {
-                                        const ord = pageOrders[slotIdx];
+                                        const chunk = pageChunks[slotIdx];
                                         return `
                                             <div class="w-full h-full flex items-center justify-center relative">
-                                                ${ord ? renderSingleSlipCardHtml(ord, logoSrc, true) : ''}
+                                                ${chunk ? renderSingleSlipCardHtml(chunk, logoSrc, true) : ''}
                                             </div>
                                         `;
                                     }).join('')}
@@ -3953,40 +4040,6 @@ ${itemLines.join('\n')}
             });
 
             // Print Selected Orders
-            function getDemoOrdersList() {
-                const today = getTodayISO();
-                return [
-                    {
-                        id: 'demo_1', orderNo: '1226-01', date: today, round: '15/12',
-                        customer: 'คุณแพรว (@praew_cute)', channel: 'X (Twitter)',
-                        itemsSummary: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม. 2 ลาย ลายละ 100 ดวง รวม 200 ดวง (1.5฿/ดวง) = 300 บาท\nโปสการ์ดขนาด 4×6 นิ้ว 3 ลาย ลายละ 10 ใบ รวม 30 ใบ (12฿/ใบ) = 360 บาท',
-                        subtotal: 660, discount: 40, shipping: 50, total: 670,
-                        note: 'ตัดมุมมน + แถมซองใสค่ะ'
-                    },
-                    {
-                        id: 'demo_2', orderNo: '1226-02', date: today, round: '15/12',
-                        customer: 'คุณมิ้นท์ (@mint_bakery)', channel: 'LINE',
-                        itemsSummary: 'สติกเกอร์แผ่น A4 ไดคัทตามแบบ รวม 5 แผ่น (35฿/แผ่น) = 175 บาท\nสติกเกอร์ไดคัท 100% ขนาด 4 ซม. 1 ลาย ลายละ 50 ดวง รวม 50 ดวง (2฿/ดวง) = 100 บาท',
-                        subtotal: 275, discount: 0, shipping: 35, total: 310,
-                        note: ''
-                    },
-                    {
-                        id: 'demo_3', orderNo: '1226-03', date: today, round: '15/12',
-                        customer: 'คุณฟ้า (@fah_studio)', channel: 'IG',
-                        itemsSummary: 'โปสการ์ดขนาด 4×6 นิ้ว 5 ลาย ลายละ 10 ใบ รวม 50 ใบ (12฿/ใบ) = 600 บาท',
-                        subtotal: 600, discount: 30, shipping: 35, total: 605,
-                        note: 'เคลือบโฮโลแกรมลายดาว'
-                    },
-                    {
-                        id: 'demo_4', orderNo: '1226-04', date: today, round: '15/12',
-                        customer: 'คุณเจนนี่ (@jenny_kpop)', channel: 'X (Twitter)',
-                        itemsSummary: 'สติกเกอร์ไดคัท 100% ขนาด 3 ซม. 4 ลาย ลายละ 50 ดวง รวม 200 ดวง (1.5฿/ดวง) = 300 บาท',
-                        subtotal: 300, discount: 20, shipping: 35, total: 315,
-                        note: ''
-                    }
-                ];
-            }
-
             function triggerSlipPrintOrPdf(isPdfSave = false) {
                 const layout = document.getElementById('printLayoutSelect').value;
                 let dynamicPageStyle = document.getElementById('dynamicPrintPageStyle');
@@ -4005,13 +4058,9 @@ ${itemLines.join('\n')}
                 setTimeout(() => window.print(), 150);
             }
 
-            document.getElementById('btnPreviewDemoSlip')?.addEventListener('click', () => {
-                document.getElementById('printLayoutSelect').value = 'SINGLE';
-                openPrintPreview([], [getDemoOrdersList()[0]]);
-            });
-            document.getElementById('btnPreviewDemoA4')?.addEventListener('click', () => {
-                document.getElementById('printLayoutSelect').value = 'A4_4';
-                openPrintPreview([], getDemoOrdersList());
+            document.getElementById('btnToggleDemoSlipsInOverlay')?.addEventListener('click', () => {
+                const layout = document.getElementById('printLayoutSelect').value;
+                openPrintPreview([], layout === 'A4_4' ? getDemoOrdersList() : [getDemoOrdersList()[0]]);
             });
             document.getElementById('btnPrintSelectedOrders')?.addEventListener('click', () => {
                 openPrintPreview([...state.selectedOrderIdsForPrint]);
