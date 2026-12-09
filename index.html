@@ -1988,7 +1988,14 @@ ${itemLines.join('\n')}
         }
 
         function buildTrackingMessage(o) {
-            return `🚚 แจ้งเลขพัสดุจัดส่งเรียบร้อยแล้วค่ะ (คิว ${o.orderNo})\n\n📦 เลขพัสดุ EMS : ${o.tracking}\nเช็กสถานะได้ที่ : https://track.thailandpost.co.th\n\nขอบพระคุณที่อุดหนุน thu19things นะคะ ♥️`;
+            const orderNo = o.orderNo || 'MMYY-NN';
+            const customer = o.customer || 'ชื่อลูกค้า';
+            const tracking = o.tracking || '';
+            return `ขออนุญาตแจ้งเลขพัสดุออเดอร์ ${orderNo} (${customer}) ค่ะ 🙏🏽♥️
+
+ไปรษณีย์ไทย (EMS) — ${tracking}
+
+─ หากได้รับแล้วสามารถรีวิวเพื่อเป็นกำลังใจให้แม่ค้าได้ที่ #reviewthu9teen ขอบคุณคุณลูกค้าที่อุดหนุนมาก ๆ เลยนะคะ ♡̤̫`;
         }
 
         function initBrandLogo() {
